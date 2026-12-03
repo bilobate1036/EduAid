@@ -40,6 +40,7 @@ import {
   Download,
   UserCheck,
   FolderOpen,
+  CheckSquare,
 } from 'lucide-react';
 
 const getTodayStr = () => {
@@ -148,7 +149,7 @@ export default function App() {
   const [selectedPhotoIds, setSelectedPhotoIds] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
 
-  // 유사 사진 묶음 / 다중 선택 사진 열기 모달 상태 ({ title, subtitle, items, sourceCardId })
+  // 유사 사진 묶음 / 다중 선택 사진 열기 모달 상태
   const [openedViewerData, setOpenedViewerData] = useState(null);
 
   // 원아 수첩 및 기준 사진 관리 상태
@@ -640,11 +641,11 @@ export default function App() {
             id: `up_${Date.now()}_${idx}`,
             url: urlData.publicUrl,
             storagePath: filePath,
-            title: file.name.replace(/\.[^/.]+$/, ''),
+            title: matchedChild ? `${matchedChild.name} 활동 사진` : '오늘의 교실 활동',
             activity: matchedChild
               ? isMatchedByProfile
                 ? `${matchedChild.name} 기준 사진 비교 분류`
-                : '오늘의 교실 활동 (AI 자동분류)'
+                : '오늘의 교실 활동'
               : '미분류 활동 사진',
             childIds: matchedChild ? [matchedChild.id] : [],
             isBest: idx % 2 === 0,
@@ -676,7 +677,7 @@ export default function App() {
           const bundledCount = groupedCards.filter((g) => g.similarCount > 1).length;
           showToast(
             bundledCount > 0
-              ? `총 ${rawUploaded.length}장을 올렸으며, 유사한 사진 ${bundledCount}개 묶음 폴더로 정리했습니다!`
+              ? `총 ${rawUploaded.length}장을 올렸으며, 유사한 사진 ${bundledCount}개 묶음으로 정리했습니다!`
               : `총 ${rawUploaded.length}장의 사진이 자동 저장 및 분류되었습니다!`,
             true
           );
@@ -692,8 +693,8 @@ export default function App() {
           rawGuest.push({
             id: `guest_${Date.now()}_${idx}`,
             url: URL.createObjectURL(file),
-            title: file.name.replace(/\.[^/.]+$/, ''),
-            activity: '오늘의 교실 활동 (미리보기 체험)',
+            title: matchedChild ? `${matchedChild.name} 활동 사진` : '오늘의 교실 활동',
+            activity: '오늘의 교실 활동',
             childIds: matchedChild ? [matchedChild.id] : [],
             isBest: idx % 2 === 0,
             date: today,
@@ -703,7 +704,7 @@ export default function App() {
         const groupedGuest = buildGroupedPhotoCards(rawGuest);
         setPhotos((prev) => [...groupedGuest, ...prev]);
         showToast(
-          `${files.length}장 미리보기 분류 완료! 유사 사진 묶음을 더블 클릭하면 전체 사진을 볼 수 있습니다.`,
+          `${files.length}장 미리보기 분류 완료! 묶음을 더블 클릭하거나 선택 후 [묶음 열기]로 전체 사진을 볼 수 있습니다.`,
           true
         );
       }
@@ -713,12 +714,24 @@ export default function App() {
     }
   };
 
+  // 사진 1장을 포트폴리오에 바로 적용하기
+  const handleUsePhotoInPortfolio = (e, photoItem) => {
+    if (e) e.stopPropagation();
+    setOpenedViewerData(null);
+    requireAuth('portfolio', () => {
+      const cid = photoItem.childIds?.[0] || children[0]?.id || '';
+      if (cid) setPortChildId(cid);
+      setPortPhotoUrl(photoItem.url);
+      if (photoItem.title) setPortTitle(photoItem.title);
+      showToast('선택한 사진이 [AI 포트폴리오] 대표 사진으로 연결되었습니다.');
+    });
+  };
+
   // 단일 폴더 카드 열기 (더블 클릭 또는 배지 클릭 시)
   const openSingleFolderCard = (card) => {
     const items = card.groupedItems || [card];
     setOpenedViewerData({
-      title: card.title,
-      subtitle: `${card.activity} · ${card.date}`,
+      title: card.activity || '사진 묶음',
       items,
       isMultiSelection: false,
       sourceCardId: card.id,
@@ -738,8 +751,7 @@ export default function App() {
 
     const allItems = selectedCards.flatMap((card) => card.groupedItems || [card]);
     setOpenedViewerData({
-      title: `선택한 ${selectedCards.length}개 항목 모음`,
-      subtitle: `체크된 전체 사진 ${allItems.length}장 한눈에 보기`,
+      title: `선택한 묶음 전체 보기`,
       items: allItems,
       isMultiSelection: true,
       sourceCardId: null,
@@ -758,7 +770,6 @@ export default function App() {
       }
     }
 
-    // 전체 photos 목록에서 해당 item 제거 (단일 카드면 카드 삭제, 묶음이면 내부 항목 제거)
     setPhotos((prev) =>
       prev
         .map((card) => {
@@ -983,6 +994,22 @@ export default function App() {
     const matchBest = !onlyBestCut || photo.isBest;
     return matchChild && matchBest;
   });
+
+  // 현재 필터링된 전체 사진 묶음 일괄 선택 / 해제
+  const isAllFilteredSelected =
+    filteredPhotos.length > 0 &&
+    filteredPhotos.every((p) => selectedPhotoIds.includes(p.id));
+
+  const handleToggleSelectAll = () => {
+    if (filteredPhotos.length === 0) return;
+    if (isAllFilteredSelected) {
+      const filteredSet = new Set(filteredPhotos.map((p) => p.id));
+      setSelectedPhotoIds((prev) => prev.filter((id) => !filteredSet.has(id)));
+    } else {
+      const merged = new Set([...selectedPhotoIds, ...filteredPhotos.map((p) => p.id)]);
+      setSelectedPhotoIds(Array.from(merged));
+    }
+  };
 
   const syncChildToDb = async (updatedChild) => {
     if (!currentUser) return;
@@ -1713,7 +1740,7 @@ export default function App() {
                       오늘 찍은 활동 사진 올리기
                     </h2>
                     <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
-                      비슷한 사진은 자동으로 한 폴더에 묶어주며, 묶음 카드를 <strong>더블 클릭</strong>하거나 선택 후 <strong>[묶음 열기]</strong>로 전체 사진을 볼 수 있습니다.
+                      비슷한 사진은 자동으로 한 묶음으로 정리되며, 묶음을 <strong>더블 클릭</strong>하거나 선택 후 <strong>[묶음 열기]</strong>로 전체 사진을 볼 수 있습니다.
                     </p>
                   </div>
                 </div>
@@ -1771,17 +1798,36 @@ export default function App() {
                     })}
                   </div>
 
-                  <button
-                    onClick={() => setOnlyBestCut(!onlyBestCut)}
-                    className={`self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
-                      onlyBestCut
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                        : 'bg-stone-50 border-stone-200 text-stone-600'
-                    }`}
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>AI 추천 베스트컷만 보기</span>
-                  </button>
+                  {/* 우측 액션 버튼 모음: 전체 묶음 선택 + AI 추천 베스트컷 */}
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    {filteredPhotos.length > 0 && (
+                      <button
+                        onClick={handleToggleSelectAll}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
+                          isAllFilteredSelected
+                            ? 'bg-amber-100 border-amber-400 text-amber-900'
+                            : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-amber-50'
+                        }`}
+                      >
+                        <CheckSquare className="w-3.5 h-3.5 text-amber-600" />
+                        <span>
+                          {isAllFilteredSelected ? '전체 선택 해제' : '전체 묶음 선택'}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => setOnlyBestCut(!onlyBestCut)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
+                        onlyBestCut
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                          : 'bg-stone-50 border-stone-200 text-stone-600'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>베스트컷만 보기</span>
+                    </button>
+                  </div>
                 </div>
 
                 {filteredPhotos.length === 0 ? (
@@ -1797,119 +1843,89 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 pt-1">
+                  /* 불필요한 흰색 텍스트/숫자 영역 없이 사진 중심의 깔끔한 카드 그리드 */
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5 pt-1">
                     {filteredPhotos.map((photo) => {
                       const isChecked = selectedPhotoIds.includes(photo.id);
-                      const isCloudSaved = photo.id.startsWith('up_');
                       const groupCount = photo.groupedItems?.length || photo.similarCount || 1;
                       const isFolderBundle = groupCount > 1;
+                      const matchedChildren = photo.childIds
+                        .map((cid) => children.find((item) => item.id === cid))
+                        .filter(Boolean);
 
                       return (
                         <div
                           key={photo.id}
                           onClick={() => togglePhotoSelect(photo.id)}
                           onDoubleClick={() => openSingleFolderCard(photo)}
-                          title="클릭: 선택 / 더블 클릭: 사진 폴더 열기"
-                          className={`group relative rounded-2xl overflow-hidden border-2 transition cursor-pointer bg-stone-50 select-none ${
+                          title="클릭: 선택 / 더블 클릭: 사진 묶음 열기"
+                          className={`group relative aspect-[4/3] rounded-2xl overflow-hidden border-2 transition cursor-pointer bg-stone-100 select-none ${
                             isChecked
                               ? 'border-amber-500 ring-2 ring-amber-300'
                               : 'border-transparent hover:border-amber-300'
                           }`}
                         >
-                          <div className="aspect-[4/3] overflow-hidden relative">
-                            <img
-                              src={photo.url}
-                              alt={photo.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                            />
-                            <div
-                              className={`absolute top-2.5 left-2.5 w-7 h-7 rounded-full flex items-center justify-center border-2 transition ${
-                                isChecked
-                                  ? 'bg-amber-500 border-amber-500 text-white'
-                                  : 'bg-white/85 border-stone-300 text-transparent'
-                              }`}
-                            >
-                              <Check className="w-4 h-4 stroke-[3]" />
-                            </div>
+                          <img
+                            src={photo.url}
+                            alt=""
+                            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                          />
 
-                            {isFolderBundle ? (
+                          {/* 왼쪽 위: 선택 체크 원형 */}
+                          <div
+                            className={`absolute top-2 left-2 w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center border-2 transition ${
+                              isChecked
+                                ? 'bg-amber-500 border-amber-500 text-white shadow-xs'
+                                : 'bg-white/75 backdrop-blur-xs border-stone-300 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+                          </div>
+
+                          {/* 오른쪽 위: 반투명 휴지통 버튼 */}
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteSinglePhoto(e, photo)}
+                            title="삭제"
+                            className="absolute top-2 right-2 p-1.5 sm:p-2 rounded-full bg-stone-900/45 hover:bg-rose-600/90 text-white/95 backdrop-blur-xs transition cursor-pointer z-10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* 왼쪽 아래: 유사 묶음 배지 또는 원아 이름 배지 */}
+                          <div className="absolute bottom-2 left-2 flex items-center gap-1 max-w-[65%] overflow-hidden">
+                            {isFolderBundle && (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   openSingleFolderCard(photo);
                                 }}
-                                className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-stone-900/85 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1 backdrop-blur-xs shadow-xs cursor-pointer transition"
+                                className="px-2 py-1 rounded-lg bg-stone-900/65 hover:bg-amber-500 text-white text-[10px] sm:text-[11px] font-bold flex items-center gap-1 backdrop-blur-xs cursor-pointer transition shrink-0"
                               >
-                                <Layers className="w-3.5 h-3.5 text-amber-300" />
-                                <span>유사 {groupCount}장 폴더</span>
+                                <Layers className="w-3 h-3 text-amber-300" />
+                                <span>{groupCount}장</span>
                               </button>
-                            ) : (
-                              isCloudSaved && (
-                                <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-emerald-600/90 text-white text-[10px] font-bold flex items-center gap-1 backdrop-blur-xs">
-                                  <CloudCheck className="w-3 h-3" />
-                                  <span>보관됨</span>
-                                </div>
-                              )
                             )}
-
-                            {photo.isBest && (
-                              <div className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[10px] font-bold shadow-2xs">
-                                AI 베스트 컷
-                              </div>
-                            )}
-
-                            <button
-                              onClick={(e) => handleDeleteSinglePhoto(e, photo)}
-                              title="이 사진 삭제"
-                              className="absolute bottom-2.5 right-2.5 p-2 rounded-full bg-white/90 hover:bg-rose-500 text-stone-600 hover:text-white shadow-sm opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {matchedChildren.map((c) => (
+                              <span
+                                key={c.id}
+                                className="px-2 py-1 rounded-lg bg-white/80 backdrop-blur-xs text-stone-900 text-[10px] sm:text-[11px] font-bold truncate"
+                              >
+                                {c.name}
+                              </span>
+                            ))}
                           </div>
 
-                          <div className="p-3 sm:p-3.5 bg-white">
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-[11px] sm:text-xs font-semibold text-amber-700 truncate">
-                                {photo.activity}
-                              </span>
-                              <span className="text-[10px] sm:text-[11px] text-stone-400 shrink-0">
-                                {photo.date}
-                              </span>
-                            </div>
-                            <h3 className="font-bold text-sm text-stone-800 mb-2 truncate">
-                              {photo.title}
-                            </h3>
-                            <div className="flex flex-wrap gap-1.5">
-                              {photo.childIds.length === 0 ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-stone-100 text-stone-500">
-                                  원아 수첩 등록 후 자동 분류
-                                </span>
-                              ) : (
-                                photo.childIds.map((cid) => {
-                                  const c = children.find((item) => item.id === cid);
-                                  if (!c) return null;
-                                  return (
-                                    <span
-                                      key={cid}
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${c.color}`}
-                                    >
-                                      {c.photoUrl ? (
-                                        <img
-                                          src={c.photoUrl}
-                                          alt={c.name}
-                                          className="w-3.5 h-3.5 rounded-full object-cover"
-                                        />
-                                      ) : (
-                                        <span>{c.avatar}</span>
-                                      )}
-                                      <span>{c.name}</span>
-                                    </span>
-                                  );
-                                })
-                              )}
-                            </div>
-                          </div>
+                          {/* 오른쪽 아래: 반투명 [사용] 버튼 */}
+                          <button
+                            type="button"
+                            onClick={(e) => handleUsePhotoInPortfolio(e, photo)}
+                            title="포트폴리오에 바로 사용"
+                            className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-sky-500/80 hover:bg-sky-500 text-white text-[10px] sm:text-[11px] font-extrabold backdrop-blur-xs transition cursor-pointer z-10"
+                          >
+                            사용
+                          </button>
                         </div>
                       );
                     })}
@@ -1919,7 +1935,7 @@ export default function App() {
 
               {/* 선택된 사진 하단 플로팅 바 */}
               {selectedPhotoIds.length > 0 && (
-                <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-stone-900 text-white px-3.5 py-2.5 sm:px-5 sm:py-3.5 rounded-2xl shadow-xl flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 border border-stone-700 w-[94vw] sm:w-auto max-w-2xl">
+                <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-stone-900/95 backdrop-blur-md text-white px-3.5 py-2.5 sm:px-5 sm:py-3.5 rounded-2xl shadow-xl flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 border border-stone-700 w-[94vw] sm:w-auto max-w-2xl">
                   <span className="text-xs font-bold text-amber-300 mr-1">
                     {selectedPhotoIds.length}개 선택
                   </span>
@@ -2190,7 +2206,7 @@ export default function App() {
                                 >
                                   <img
                                     src={p.url}
-                                    alt={p.title}
+                                    alt=""
                                     className="w-full h-full object-cover"
                                   />
                                 </div>
@@ -2618,7 +2634,7 @@ export default function App() {
                                 : 'border-transparent'
                             }`}
                           >
-                            <img src={p.url} alt={p.title} className="w-full h-full object-cover" />
+                            <img src={p.url} alt="" className="w-full h-full object-cover" />
                           </button>
                         ))}
                     </div>
@@ -3094,96 +3110,79 @@ export default function App() {
         })}
       </nav>
 
-      {/* ================= 개선된 모달: 유사 사진 폴더 / 다중 선택 사진 열기 창 ================= */}
+      {/* ================= 개선된 모달: 세로 슬라이드 사진 묶음 열기 창 ================= */}
       {openedViewerData && (
-        <div className="fixed inset-0 z-50 bg-stone-900/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5">
-          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full p-3 sm:p-6 space-y-3 sm:space-y-4 shadow-2xl border border-amber-200 max-h-[88vh] flex flex-col">
-            {/* 모바일에서 제목이 세로로 길어지지 않도록 슬림한 1줄 헤더로 고정 */}
-            <div className="flex items-center justify-between gap-2 pb-2 sm:pb-3 border-b border-stone-100 shrink-0">
+        <div
+          onClick={() => setOpenedViewerData(null)}
+          className="fixed inset-0 z-50 bg-stone-900/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full p-3 sm:p-5 shadow-2xl border border-amber-200 h-[85vh] flex flex-col"
+          >
+            {/* 슬림한 1줄 상단 헤더 */}
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-stone-100 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                  <FolderOpen className="w-4 h-4 sm:w-5 sm:h-5" />
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <FolderOpen className="w-4 h-4" />
                 </div>
-                <div className="min-w-0 flex items-center gap-1.5 sm:block">
-                  <h3 className="text-xs sm:text-base font-extrabold text-stone-900 truncate">
-                    {openedViewerData.title}
-                  </h3>
-                  <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] sm:text-xs font-extrabold shrink-0 sm:hidden">
-                    {openedViewerData.items.length}장
-                  </span>
-                  <p className="hidden sm:block text-xs text-stone-500 truncate">
-                    {openedViewerData.subtitle} (총 {openedViewerData.items.length}장)
-                  </p>
-                </div>
+                <h3 className="text-xs sm:text-base font-extrabold text-stone-900 truncate">
+                  {openedViewerData.title}
+                </h3>
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] sm:text-xs font-extrabold shrink-0">
+                  총 {openedViewerData.items.length}장
+                </span>
               </div>
               <button
                 onClick={() => setOpenedViewerData(null)}
                 aria-label="폴더 닫기"
-                className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
             </div>
 
-            {/* 사진 목록 그리드: 모바일에서도 2열로 깔끔하게 배치되어 스크롤이 편함 */}
-            <div className="overflow-y-auto pr-0.5 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3.5 flex-1">
+            {/* 아래로 슬라이드(세로 스크롤)하며 감상하는 사진 피드 */}
+            <div className="flex-1 overflow-y-auto overscroll-contain py-3 space-y-3 sm:space-y-4 pr-0.5">
               {openedViewerData.items.map((item, idx) => (
                 <div
                   key={`${item.id}_${idx}`}
-                  className="rounded-xl sm:rounded-2xl border border-stone-200 overflow-hidden bg-stone-50 flex flex-col justify-between"
+                  className="relative rounded-2xl overflow-hidden bg-stone-100 border border-stone-200/80 shadow-2xs"
                 >
-                  <div className="aspect-[4/3] relative overflow-hidden bg-stone-100">
-                    <img
-                      src={item.url}
-                      alt={item.title}
-                      className="w-full h-full object-cover"
-                    />
-                    <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-stone-900/75 text-white text-[10px] font-bold">
-                      #{idx + 1}
-                    </span>
-                  </div>
-                  <div className="p-2 sm:p-2.5 bg-white flex items-center justify-between gap-1.5">
-                    <span className="text-[11px] sm:text-xs font-semibold text-stone-700 truncate">
-                      {item.title}
-                    </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => {
-                          if (!currentUser) {
-                            setOpenedViewerData(null);
-                            requireAuth('portfolio');
-                            return;
-                          }
-                          setPortPhotoUrl(item.url);
-                          setPortTitle(item.title);
-                          setOpenedViewerData(null);
-                          setActiveTab('portfolio');
-                          showToast('선택한 사진이 포트폴리오 대표 사진으로 적용되었습니다.');
-                        }}
-                        title="포트폴리오에 사용"
-                        className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 text-[10px] sm:text-[11px] font-bold cursor-pointer"
-                      >
-                        사용
-                      </button>
-                      <button
-                        onClick={() => handleDeletePhotoInsideViewer(item)}
-                        title="이 사진만 삭제"
-                        className="p-1 sm:p-1.5 rounded-md text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                  <img
+                    src={item.url}
+                    alt=""
+                    className="w-full max-h-[58vh] object-contain bg-stone-950/5 mx-auto block"
+                  />
+
+                  {/* 오른쪽 위 모서리: 반투명 휴지통 버튼 */}
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePhotoInsideViewer(item)}
+                    title="이 사진만 삭제"
+                    className="absolute top-2.5 right-2.5 p-2 rounded-full bg-stone-900/45 hover:bg-rose-600/90 text-white/95 backdrop-blur-xs transition cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+
+                  {/* 오른쪽 아래 모서리: 반투명 [사용] 버튼 */}
+                  <button
+                    type="button"
+                    onClick={(e) => handleUsePhotoInPortfolio(e, item)}
+                    className="absolute bottom-2.5 right-2.5 px-3 py-1.5 rounded-xl bg-sky-500/85 hover:bg-sky-500 text-white text-xs font-extrabold backdrop-blur-xs shadow-xs transition cursor-pointer"
+                  >
+                    사용
+                  </button>
                 </div>
               ))}
             </div>
 
-            <div className="flex items-center justify-end pt-2 sm:pt-3 border-t border-stone-100 shrink-0">
+            <div className="pt-2.5 border-t border-stone-100 shrink-0 flex justify-end">
               <button
                 onClick={() => setOpenedViewerData(null)}
-                className="w-full sm:w-auto px-5 py-2 sm:py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-bold cursor-pointer"
               >
-                폴더 닫기
+                닫기
               </button>
             </div>
           </div>
