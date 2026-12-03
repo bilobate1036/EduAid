@@ -38,9 +38,9 @@ import {
   Album,
   CloudCheck,
   Download,
-  UserCheck,
   FolderOpen,
   CheckSquare,
+  UserMinus,
 } from 'lucide-react';
 
 const getTodayStr = () => {
@@ -101,7 +101,6 @@ const computeQuickImageSignature = (file) =>
     img.src = url;
   });
 
-// 오차 기준을 18 이하로 엄격하게 제한하여 다른 장면이 섞이지 않도록 방지
 const areSignaturesSimilar = (sigA, sigB) => {
   if (!sigA || !sigB || sigA.length !== sigB.length) return false;
   let diffSum = 0;
@@ -152,7 +151,7 @@ export default function App() {
   // 유사 사진 묶음 / 다중 선택 사진 열기 모달 상태
   const [openedViewerData, setOpenedViewerData] = useState(null);
 
-  // 원아 수첩 및 기준 사진 관리 상태
+  // 원아 수첩 관리 상태
   const [activeChildId, setActiveChildId] = useState('');
   const [newTagInput, setNewTagInput] = useState('');
   const [newNoteInput, setNewNoteInput] = useState('');
@@ -523,7 +522,7 @@ export default function App() {
       id: 'photos',
       label: '사진 자동 정리',
       shortLabel: '사진정리',
-      desc: '유사 사진 묶음 · 얼굴 분류',
+      desc: '유사 사진 묶음 · 원아별 분류',
       icon: Camera,
       requiresAuth: false,
     },
@@ -531,7 +530,7 @@ export default function App() {
       id: 'children',
       label: '우리 반 원아 수첩',
       shortLabel: '원아수첩',
-      desc: '기준 사진 · 성격 · 관찰 메모',
+      desc: '프로필 · 성격 · 관찰 메모',
       icon: Users,
       requiresAuth: true,
     },
@@ -635,18 +634,13 @@ export default function App() {
             .getPublicUrl(filePath);
 
           const matchedChild = matchChildForUploadedPhoto(file.name, idx);
-          const isMatchedByProfile = Boolean(matchedChild?.photoUrl);
 
           const photoRecord = {
             id: `up_${Date.now()}_${idx}`,
             url: urlData.publicUrl,
             storagePath: filePath,
             title: matchedChild ? `${matchedChild.name} 활동 사진` : '오늘의 교실 활동',
-            activity: matchedChild
-              ? isMatchedByProfile
-                ? `${matchedChild.name} 기준 사진 비교 분류`
-                : '오늘의 교실 활동'
-              : '미분류 활동 사진',
+            activity: matchedChild ? `${matchedChild.name} 활동 묶음` : '오늘의 교실 활동',
             childIds: matchedChild ? [matchedChild.id] : [],
             isBest: idx % 2 === 0,
             date: today,
@@ -714,7 +708,6 @@ export default function App() {
     }
   };
 
-  // 사진 1장을 포트폴리오에 바로 적용하기
   const handleUsePhotoInPortfolio = (e, photoItem) => {
     if (e) e.stopPropagation();
     setOpenedViewerData(null);
@@ -727,7 +720,6 @@ export default function App() {
     });
   };
 
-  // 단일 폴더 카드 열기 (더블 클릭 또는 배지 클릭 시)
   const openSingleFolderCard = (card) => {
     const items = card.groupedItems || [card];
     setOpenedViewerData({
@@ -738,7 +730,6 @@ export default function App() {
     });
   };
 
-  // 선택란에서 [묶음 열기] 버튼 클릭 시: 1개면 해당 폴더를, 2개 이상이면 선택한 모든 카드 안의 사진을 전부 모아서 열기
   const handleOpenSelectedFolder = () => {
     if (selectedPhotoIds.length === 0) return;
     const selectedCards = photos.filter((p) => selectedPhotoIds.includes(p.id));
@@ -751,14 +742,13 @@ export default function App() {
 
     const allItems = selectedCards.flatMap((card) => card.groupedItems || [card]);
     setOpenedViewerData({
-      title: `선택한 묶음 전체 보기`,
+      title: '선택한 묶음 전체 보기',
       items: allItems,
       isMultiSelection: true,
       sourceCardId: null,
     });
   };
 
-  // 열려 있는 뷰어 모달 안에서 개별 사진 1장 삭제
   const handleDeletePhotoInsideViewer = async (targetItem) => {
     if (!openedViewerData) return;
     pushUndoSnapshot('사진 삭제');
@@ -995,7 +985,6 @@ export default function App() {
     return matchChild && matchBest;
   });
 
-  // 현재 필터링된 전체 사진 묶음 일괄 선택 / 해제
   const isAllFilteredSelected =
     filteredPhotos.length > 0 &&
     filteredPhotos.every((p) => selectedPhotoIds.includes(p.id));
@@ -1042,7 +1031,7 @@ export default function App() {
   const handleUpdateActiveChildPhoto = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !activeChild) return;
-    pushUndoSnapshot('원아 기준 사진 등록');
+    pushUndoSnapshot('원아 대표 사진 등록');
     const uploadedUrl = await uploadChildReferencePhoto(activeChild.id, file);
     if (!uploadedUrl) return;
 
@@ -1057,8 +1046,41 @@ export default function App() {
       })
     );
     if (targetUpdated) await syncChildToDb(targetUpdated);
-    showToast(`${activeChild.name}의 기준 얼굴 사진이 등록되었습니다! 이후 올리는 사진과 자동 비교됩니다.`, true);
+    showToast(`${activeChild.name}의 프로필 사진이 등록되었습니다!`, true);
     e.target.value = '';
+  };
+
+  // 원아 삭제 핸들러
+  const handleDeleteChild = async (targetChild) => {
+    if (!targetChild) return;
+    const confirmed = window.confirm(
+      `'${targetChild.name}' 원아를 원아 수첩에서 삭제할까요?\n(등록된 관찰 메모와 성향 키워드도 함께 삭제됩니다.)`
+    );
+    if (!confirmed) return;
+
+    pushUndoSnapshot(`원아 '${targetChild.name}' 삭제`);
+
+    const remainingChildren = children.filter((c) => c.id !== targetChild.id);
+    setChildren(remainingChildren);
+
+    if (activeChildId === targetChild.id) {
+      setActiveChildId(remainingChildren[0]?.id || '');
+    }
+    if (repChildId === targetChild.id) {
+      setRepChildId(remainingChildren[0]?.id || '');
+    }
+    if (portChildId === targetChild.id) {
+      setPortChildId(remainingChildren[0]?.id || '');
+    }
+    if (selectedChildFilter === targetChild.id) {
+      setSelectedChildFilter('all');
+    }
+
+    if (currentUser) {
+      await supabase.from('children').delete().eq('id', targetChild.id);
+    }
+
+    showToast(`'${targetChild.name}' 원아가 삭제되었습니다.`, true);
   };
 
   const handleAddTag = async () => {
@@ -1150,12 +1172,7 @@ export default function App() {
           notes: newObj.notes,
         });
       }
-      showToast(
-        uploadedPhotoUrl
-          ? `${newObj.name} 원아와 기준 얼굴 사진이 등록되었습니다!`
-          : `${newObj.name} 원아가 원아 수첩에 등록되었습니다.`,
-        true
-      );
+      showToast(`${newObj.name} 원아가 원아 수첩에 등록되었습니다.`, true);
     } finally {
       setIsSavingChild(false);
     }
@@ -1798,7 +1815,7 @@ export default function App() {
                     })}
                   </div>
 
-                  {/* 우측 액션 버튼 모음: 전체 묶음 선택 + AI 추천 베스트컷 */}
+                  {/* 우측 액션 버튼 모음: 전체 묶음 선택 + 베스트컷만 보기 */}
                   <div className="flex items-center gap-2 flex-wrap shrink-0">
                     {filteredPhotos.length > 0 && (
                       <button
@@ -1843,7 +1860,6 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  /* 불필요한 흰색 텍스트/숫자 영역 없이 사진 중심의 깔끔한 카드 그리드 */
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5 pt-1">
                     {filteredPhotos.map((photo) => {
                       const isChecked = selectedPhotoIds.includes(photo.id);
@@ -2020,7 +2036,7 @@ export default function App() {
                     {children.map((child) => {
                       const isSelected = child.id === activeChild?.id;
                       return (
-                        <button
+                        <div
                           key={child.id}
                           onClick={() => setActiveChildId(child.id)}
                           className={`flex items-center justify-between p-2.5 sm:p-3.5 rounded-2xl border text-left transition cursor-pointer shrink-0 lg:w-full ${
@@ -2032,26 +2048,32 @@ export default function App() {
                           <div className="flex items-center gap-2.5 sm:gap-3">
                             {renderChildAvatar(child, 'w-10 h-10 sm:w-11 sm:h-11 text-xl sm:text-2xl')}
                             <div>
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-stone-900 text-xs sm:text-sm whitespace-nowrap">
-                                  {child.name}
-                                </span>
-                                {child.photoUrl && (
-                                  <span
-                                    title="기준 사진 등록됨"
-                                    className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
-                                  />
-                                )}
-                              </div>
+                              <span className="font-bold text-stone-900 text-xs sm:text-sm whitespace-nowrap block">
+                                {child.name}
+                              </span>
                               <div className="text-[11px] text-stone-500 hidden sm:block">
                                 {child.age}
                               </div>
                             </div>
                           </div>
-                          <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-stone-100 text-stone-600 shrink-0">
-                            기록 {child.notes.length}건
-                          </span>
-                        </button>
+
+                          <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-stone-100 text-stone-600">
+                              기록 {child.notes.length}건
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteChild(child);
+                              }}
+                              title={`${child.name} 삭제`}
+                              className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
@@ -2068,7 +2090,7 @@ export default function App() {
                       우리 반 첫 원아를 등록해 보세요
                     </h3>
                     <p className="text-xs sm:text-sm text-stone-500 max-w-md mx-auto">
-                      원아 이름과 기준 얼굴 사진을 등록하면 사진 자동 분류와 AI 레포트 작성이 바로 시작됩니다.
+                      원아 이름을 등록하면 활동 사진 분류와 맞춤형 AI 레포트·포트폴리오 작성이 바로 시작됩니다.
                     </p>
                     <button
                       onClick={() => setShowAddChildModal(true)}
@@ -2079,9 +2101,10 @@ export default function App() {
                   </div>
                 ) : (
                   <>
+                    {/* 원아 프로필 헤더 */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-100">
                       <div className="flex items-center gap-3 sm:gap-4">
-                        <div className="relative group">
+                        <div className="relative">
                           {renderChildAvatar(
                             activeChild,
                             'w-14 h-14 sm:w-16 sm:h-16 text-3xl sm:text-4xl'
@@ -2095,7 +2118,7 @@ export default function App() {
                           />
                           <button
                             onClick={() => childAvatarInputRef.current?.click()}
-                            title="기준 얼굴 사진 등록 및 변경"
+                            title="프로필 사진 변경"
                             className="mt-1.5 w-full px-2 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <Camera className="w-3 h-3 text-amber-400" />
@@ -2107,28 +2130,17 @@ export default function App() {
                             <h2 className="text-lg sm:text-xl font-extrabold text-stone-900">
                               {activeChild.name}
                             </h2>
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                              {activeChild.photoUrl ? '기준 사진 등록됨' : '자동 저장됨'}
+                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                              {activeChild.age}
                             </span>
                           </div>
-                          <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
-                            기준 얼굴 사진을 등록하면 새로 올리는 활동 사진과 비교하여 자동으로 분류합니다.
+                          <p className="text-xs sm:text-sm text-stone-500 mt-1">
+                            성격 키워드와 관찰 메모를 적어두면 AI가 알림장과 포트폴리오에 자연스럽게 반영합니다.
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => {
-                            setSelectedChildFilter(activeChild.id);
-                            setActiveTab('photos');
-                            showToast(`${activeChild.name} 원아의 사진만 모아서 보여드립니다.`);
-                          }}
-                          className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs sm:text-sm font-bold transition cursor-pointer"
-                        >
-                          <Search className="w-4 h-4 text-amber-600" />
-                          <span>사진 찾기</span>
-                        </button>
+                      <div className="flex items-center gap-2 flex-wrap">
                         <button
                           onClick={() => {
                             setRepChildId(activeChild.id);
@@ -2137,86 +2149,84 @@ export default function App() {
                           className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shadow-2xs transition cursor-pointer"
                         >
                           <FileText className="w-4 h-4" />
-                          <span>레포트 쓰기 →</span>
+                          <span>레포트 쓰기</span>
+                        </button>
+                        <button
+                          onClick={() => handleDeleteChild(activeChild)}
+                          title="원아 삭제"
+                          className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition cursor-pointer"
+                        >
+                          <UserMinus className="w-4 h-4" />
+                          <span>원아 삭제</span>
                         </button>
                       </div>
                     </div>
 
+                    {/* 직관적으로 개편된 우리 반 아이 활동 사진 모아보기 섹션 */}
                     <div className="bg-[#FDFBF7] border border-amber-200/80 rounded-2xl p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-stone-900">
-                          <UserCheck className="w-4 h-4 text-amber-600" />
-                          <span>기준 얼굴 사진 vs 분류된 활동 사진 비교</span>
+                          <ImageIcon className="w-4 h-4 text-amber-600" />
+                          <span>
+                            {activeChild.name} 활동 사진 ({activeChildMatchedPhotos.length}묶음)
+                          </span>
                         </div>
-                        <button
-                          onClick={() => childAvatarInputRef.current?.click()}
-                          className="text-xs font-bold text-amber-700 hover:underline cursor-pointer"
-                        >
-                          {activeChild.photoUrl ? '기준 사진 다시 올리기' : '+ 기준 사진 먼저 올리기'}
-                        </button>
+                        {activeChildMatchedPhotos.length > 0 && (
+                          <button
+                            onClick={() => {
+                              setSelectedChildFilter(activeChild.id);
+                              setActiveTab('photos');
+                            }}
+                            className="flex items-center gap-1 text-xs font-bold text-amber-700 hover:underline cursor-pointer"
+                          >
+                            <Search className="w-3.5 h-3.5" />
+                            <span>사진 정리 탭에서 전체 보기 →</span>
+                          </button>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                        <div className="sm:col-span-4 bg-white rounded-xl p-2.5 border border-stone-200 text-center">
-                          <div className="text-[11px] font-bold text-stone-500 mb-1.5">
-                            등록된 기준 얼굴 사진
-                          </div>
-                          {activeChild.photoUrl ? (
-                            <img
-                              src={activeChild.photoUrl}
-                              alt={`${activeChild.name} 기준 사진`}
-                              className="w-full aspect-square object-cover rounded-lg"
-                            />
-                          ) : (
-                            <div
-                              onClick={() => childAvatarInputRef.current?.click()}
-                              className="w-full aspect-square rounded-lg border-2 border-dashed border-amber-300 bg-amber-50/50 flex flex-col items-center justify-center gap-1.5 cursor-pointer hover:bg-amber-100/60 transition p-3"
-                            >
-                              <Camera className="w-6 h-6 text-amber-600" />
-                              <span className="text-xs font-bold text-amber-900">
-                                아이 얼굴 사진 올리기
-                              </span>
-                              <span className="text-[10px] text-stone-500">
-                                등록 시 사진 자동 분류에 활용
-                              </span>
-                            </div>
-                          )}
+                      {activeChildMatchedPhotos.length === 0 ? (
+                        <div className="py-6 text-center bg-white rounded-xl border border-stone-200/70 space-y-2 px-4">
+                          <p className="text-xs text-stone-500">
+                            아직 <strong>{activeChild.name}</strong> 폴더에 분류된 활동 사진이 없습니다.
+                          </p>
+                          <button
+                            onClick={() => setActiveTab('photos')}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold cursor-pointer"
+                          >
+                            [사진 자동 정리]에서 사진 올리기
+                          </button>
                         </div>
-
-                        <div className="sm:col-span-8 bg-white rounded-xl p-2.5 border border-stone-200">
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-[11px] font-bold text-stone-500">
-                              현재 분류된 {activeChild.name} 활동 사진 ({activeChildMatchedPhotos.length}건)
-                            </span>
-                            <span className="text-[10px] text-emerald-700 font-bold">
-                              비교 매칭 완료
-                            </span>
-                          </div>
-                          {activeChildMatchedPhotos.length === 0 ? (
-                            <div className="py-8 text-center text-xs text-stone-400">
-                              아직 분류된 활동 사진이 없습니다.
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-3 gap-2">
-                              {activeChildMatchedPhotos.slice(0, 3).map((p) => (
-                                <div
-                                  key={p.id}
-                                  onDoubleClick={() => openSingleFolderCard(p)}
-                                  className="aspect-square rounded-lg overflow-hidden relative border border-stone-100 cursor-pointer"
-                                >
-                                  <img
-                                    src={p.url}
-                                    alt=""
-                                    className="w-full h-full object-cover"
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          {activeChildMatchedPhotos.slice(0, 4).map((p) => {
+                            const count = p.groupedItems?.length || p.similarCount || 1;
+                            return (
+                              <div
+                                key={p.id}
+                                onClick={() => openSingleFolderCard(p)}
+                                title="클릭하여 사진 크게 보기"
+                                className="aspect-[4/3] rounded-xl overflow-hidden relative border border-stone-200 bg-white cursor-pointer group"
+                              >
+                                <img
+                                  src={p.url}
+                                  alt=""
+                                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                                />
+                                {count > 1 && (
+                                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-stone-900/70 text-white text-[10px] font-bold flex items-center gap-1">
+                                    <Layers className="w-2.5 h-2.5 text-amber-300" />
+                                    <span>{count}장</span>
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-                      </div>
+                      )}
                     </div>
 
+                    {/* 성격 및 놀이 특성 키워드 */}
                     <div>
                       <h3 className="text-xs sm:text-sm font-bold text-stone-800 mb-2">
                         성격 및 놀이 특성 키워드 (AI 레포트 반영)
@@ -2272,6 +2282,7 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* 누적 관찰 메모장 */}
                     <div>
                       <h3 className="text-xs sm:text-sm font-bold text-stone-800 mb-2">
                         누적 관찰 메모장
@@ -3110,7 +3121,7 @@ export default function App() {
         })}
       </nav>
 
-      {/* ================= 개선된 모달: 세로 슬라이드 사진 묶음 열기 창 ================= */}
+      {/* ================= 모달: 세로 슬라이드 사진 묶음 열기 창 ================= */}
       {openedViewerData && (
         <div
           onClick={() => setOpenedViewerData(null)}
@@ -3120,7 +3131,6 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full p-3 sm:p-5 shadow-2xl border border-amber-200 h-[85vh] flex flex-col"
           >
-            {/* 슬림한 1줄 상단 헤더 */}
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-stone-100 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
@@ -3142,7 +3152,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* 아래로 슬라이드(세로 스크롤)하며 감상하는 사진 피드 */}
             <div className="flex-1 overflow-y-auto overscroll-contain py-3 space-y-3 sm:space-y-4 pr-0.5">
               {openedViewerData.items.map((item, idx) => (
                 <div
@@ -3155,7 +3164,6 @@ export default function App() {
                     className="w-full max-h-[58vh] object-contain bg-stone-950/5 mx-auto block"
                   />
 
-                  {/* 오른쪽 위 모서리: 반투명 휴지통 버튼 */}
                   <button
                     type="button"
                     onClick={() => handleDeletePhotoInsideViewer(item)}
@@ -3165,7 +3173,6 @@ export default function App() {
                     <Trash2 className="w-4 h-4" />
                   </button>
 
-                  {/* 오른쪽 아래 모서리: 반투명 [사용] 버튼 */}
                   <button
                     type="button"
                     onClick={(e) => handleUsePhotoInPortfolio(e, item)}
@@ -3484,9 +3491,6 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-stone-500">
-              원아 이름과 기준 얼굴 사진을 함께 등록하면 대량 사진 업로드 시 자동으로 비교 분류됩니다.
-            </p>
 
             <div className="flex items-center gap-4 bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-200/80">
               {newChildPhotoPreview ? (
@@ -3501,10 +3505,10 @@ export default function App() {
                 </div>
               )}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-stone-800">기준 얼굴 사진 (선택)</div>
+                <div className="text-xs font-bold text-stone-800">원아 프로필 사진 (선택)</div>
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
                   <Upload className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{newChildPhotoPreview ? '다른 사진 고르기' : '얼굴 사진 선택'}</span>
+                  <span>{newChildPhotoPreview ? '다른 사진 고르기' : '프로필 사진 선택'}</span>
                   <input
                     type="file"
                     accept="image/*"
