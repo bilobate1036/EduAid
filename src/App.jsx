@@ -68,22 +68,23 @@ const INITIAL_LEARNED_RULES = [
   },
 ];
 
-// 사진 밝기/색감 지문을 계산해 유사 사진 묶음 및 기준 사진 비교에 활용
+// 16x16 RGB 색상 지문을 추출하여 구도와 색감이 실제로 비슷한 연속 컷만 판별
 const computeQuickImageSignature = (file) =>
   new Promise((resolve) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
       try {
+        const size = 16;
         const canvas = document.createElement('canvas');
-        canvas.width = 8;
-        canvas.height = 8;
+        canvas.width = size;
+        canvas.height = size;
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, 8, 8);
-        const data = ctx.getImageData(0, 0, 8, 8).data;
+        ctx.drawImage(img, 0, 0, size, size);
+        const data = ctx.getImageData(0, 0, size, size).data;
         const vec = [];
         for (let i = 0; i < data.length; i += 4) {
-          vec.push((data[i] + data[i + 1] + data[i + 2]) / 3);
+          vec.push(data[i], data[i + 1], data[i + 2]);
         }
         URL.revokeObjectURL(url);
         resolve(vec);
@@ -99,6 +100,7 @@ const computeQuickImageSignature = (file) =>
     img.src = url;
   });
 
+// 오차 기준을 18 이하로 엄격하게 제한하여 다른 장면이 섞이지 않도록 방지
 const areSignaturesSimilar = (sigA, sigB) => {
   if (!sigA || !sigB || sigA.length !== sigB.length) return false;
   let diffSum = 0;
@@ -106,7 +108,7 @@ const areSignaturesSimilar = (sigA, sigB) => {
     diffSum += Math.abs(sigA[i] - sigB[i]);
   }
   const avgDiff = diffSum / sigA.length;
-  return avgDiff < 38;
+  return avgDiff < 18;
 };
 
 export default function App() {
