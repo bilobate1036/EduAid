@@ -193,8 +193,11 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState('photos');
   const [archiveSubTab, setArchiveSubTab] = useState('albums');
+
+  // 데스크톱 사이드바 핀 & 모바일/팝업 슬라이드 드로어 상태 분리
   const [isSidebarPinned, setIsSidebarPinned] = useState(false);
   const [isSidebarHovered, setIsSidebarHovered] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const isSidebarExpanded = isSidebarPinned || isSidebarHovered;
 
   const [children, setChildren] = useState(INITIAL_CHILDREN);
@@ -262,6 +265,15 @@ export default function App() {
     const timer = setTimeout(() => setToast({ message: '', canUndo: false }), 4500);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // 햄버거 버튼 클릭: 화면 너비에 따라 모바일 드로어 vs 데스크톱 핀 전환
+  const handleToggleNavigation = () => {
+    if (window.innerWidth < 768) {
+      setIsMobileDrawerOpen((prev) => !prev);
+    } else {
+      setIsSidebarPinned((prev) => !prev);
+    }
+  };
 
   // 1. Supabase 인증 세션 초기화 및 감시
   useEffect(() => {
@@ -478,6 +490,7 @@ export default function App() {
   });
 
   const requireAuth = (targetTab = null, callback = null) => {
+    setIsMobileDrawerOpen(false);
     if (currentUser) {
       if (targetTab) setActiveTab(targetTab);
       if (callback) callback();
@@ -488,6 +501,15 @@ export default function App() {
     setAuthError('');
     setShowAuthModal(true);
     return false;
+  };
+
+  const handleNavClick = (item) => {
+    setIsMobileDrawerOpen(false);
+    if (item.requiresAuth) {
+      requireAuth(item.id);
+    } else {
+      setActiveTab(item.id);
+    }
   };
 
   const handleAuthSubmit = async (e) => {
@@ -558,6 +580,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
+    setIsMobileDrawerOpen(false);
     setActiveTab('photos');
     showToast('로그아웃되었습니다. 사진 자동 정리 체험은 계속 이용 가능합니다.');
   };
@@ -569,6 +592,7 @@ export default function App() {
     {
       id: 'photos',
       label: '사진 자동 정리',
+      shortLabel: '사진정리',
       desc: '클라우드 저장 · 얼굴 분류',
       icon: Camera,
       requiresAuth: false,
@@ -576,6 +600,7 @@ export default function App() {
     {
       id: 'children',
       label: '우리 반 원아 DB',
+      shortLabel: '원아DB',
       desc: '성격 · 행동 관찰 클라우드 저장',
       icon: Users,
       requiresAuth: true,
@@ -583,6 +608,7 @@ export default function App() {
     {
       id: 'report',
       label: 'AI 레포트 카드',
+      shortLabel: '레포트',
       desc: '실시간 알림장 · 관찰일지 생성',
       icon: FileText,
       requiresAuth: true,
@@ -590,6 +616,7 @@ export default function App() {
     {
       id: 'portfolio',
       label: 'AI 포트폴리오',
+      shortLabel: '포트폴리오',
       desc: '사진+글 성장 카드뉴스 제작',
       icon: LayoutGrid,
       requiresAuth: true,
@@ -597,6 +624,7 @@ export default function App() {
     {
       id: 'archive',
       label: '나의 보관함',
+      shortLabel: '보관함',
       desc: `앨범 · 레포트 · 포트폴리오 (${totalArchiveCount})`,
       icon: FolderHeart,
       requiresAuth: true,
@@ -809,7 +837,6 @@ export default function App() {
     });
   };
 
-  // 우리 원 양식 문서 AI 분석
   const handleAnalyzeTemplateDoc = async (e) => {
     const files = Array.from(e.target.files || []);
     setIsAnalyzingDoc(true);
@@ -995,7 +1022,6 @@ export default function App() {
     showToast(`${newObj.name} 원아가 클라우드 DB에 등록되었습니다.`, true);
   };
 
-  // [서비스 A] AI 레포트 카드 생성 & 피드백
   const handleGenerateReport = async (feedbackInstruction = '') => {
     if (!repTitle.trim() || !repFact.trim()) {
       showToast('활동명과 핵심 행동 팩트를 입력해 주세요.');
@@ -1058,7 +1084,6 @@ export default function App() {
     showToast('클라우드 보관함 > [레포트 카드]에 영구 저장되었습니다!', true);
   };
 
-  // [서비스 B] AI 포트폴리오 생성 & 피드백
   const handleGeneratePortfolio = async (feedbackInstruction = '') => {
     if (!portTitle.trim() || !portFact.trim()) {
       showToast('포트폴리오 제목과 활동 스토리 핵심 내용을 입력해 주세요.');
@@ -1092,7 +1117,6 @@ export default function App() {
     }
   };
 
-  // 포트폴리오 카드뉴스 고화질 PNG 이미지 다운로드
   const handleDownloadPortfolioPng = async (targetElement, childName, titleText) => {
     if (!targetElement) return;
     setIsExportingImage(true);
@@ -1168,15 +1192,16 @@ export default function App() {
   const todayFormatted = getTodayStr();
 
   return (
-    <div className="min-h-screen bg-[#FDFBF7] text-stone-800 flex flex-col font-sans">
-      {/* 상단 헤더 */}
-      <header className="bg-white border-b border-amber-200/80 px-4 md:px-5 py-3 flex items-center justify-between sticky top-0 z-30 shadow-2xs">
-        <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[#FDFBF7] text-stone-800 flex flex-col font-sans overflow-x-hidden">
+      {/* ================= 상단 헤더 (모바일 & 데스크톱 반응형 최적화) ================= */}
+      <header className="bg-white/95 backdrop-blur-xs border-b border-amber-200/80 px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sticky top-0 z-30 shadow-2xs">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
-            onClick={() => setIsSidebarPinned((prev) => !prev)}
-            title="메뉴 펼치기 / 접기"
-            className={`p-2.5 rounded-xl border transition cursor-pointer ${
-              isSidebarPinned
+            onClick={handleToggleNavigation}
+            title="전체 메뉴 열기 / 고정"
+            aria-label="전체 메뉴 열기"
+            className={`p-2 sm:p-2.5 rounded-xl border transition cursor-pointer shrink-0 ${
+              isMobileDrawerOpen || isSidebarPinned
                 ? 'bg-amber-100 border-amber-300 text-amber-900'
                 : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-amber-50'
             }`}
@@ -1186,62 +1211,57 @@ export default function App() {
 
           <div
             onClick={() => setActiveTab('photos')}
-            className="flex items-center gap-2.5 cursor-pointer"
+            className="flex items-center gap-2 sm:gap-2.5 cursor-pointer min-w-0"
           >
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white shadow-2xs">
-              <GraduationCap className="w-5 h-5" />
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl sm:rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white shadow-2xs shrink-0">
+              <GraduationCap className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg md:text-xl font-black tracking-tight text-stone-900">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <h1 className="text-base sm:text-xl font-black tracking-tight text-stone-900">
                   Edu<span className="text-amber-500">Aid</span>
                 </h1>
                 {currentUser ? (
-                  <span className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                    <CloudCheck className="w-3.5 h-3.5" />
-                    <span>
-                      {currentUser.centerName} · {currentUser.name} 선생님
-                    </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 truncate max-w-[110px] sm:max-w-none">
+                    <CloudCheck className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{currentUser.name}</span>
                   </span>
                 ) : (
-                  <span className="hidden sm:inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600">
-                    게스트 체험 모드
+                  <span className="text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 shrink-0">
+                    체험 모드
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-stone-500 hidden md:block">
+              <p className="text-[11px] text-stone-500 hidden lg:block">
                 유치원 · 어린이집 선생님을 위한 AI 사진 정리 및 레포트·포트폴리오 솔루션
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleUndo}
-            disabled={undoStack.length === 0}
-            title="직전 작업 실행 취소 (Ctrl+Z)"
-            className={`flex items-center gap-1 px-3 py-2 rounded-xl border text-xs font-bold transition ${
-              undoStack.length > 0
-                ? 'bg-white hover:bg-stone-100 text-stone-800 border-stone-300 cursor-pointer'
-                : 'bg-stone-50 text-stone-300 border-stone-200 cursor-not-allowed'
-            }`}
-          >
-            <Undo2 className="w-4 h-4" />
-            <span className="hidden sm:inline">실행 취소</span>
-            {undoStack.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-stone-200 text-stone-700 text-[10px]">
+        {/* 우측 액션 버튼 (모바일 좁은 폭에서도 찌그러지지 않게 아이콘/텍스트 비율 최적화) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {undoStack.length > 0 && (
+            <button
+              onClick={handleUndo}
+              title="직전 작업 실행 취소"
+              className="flex items-center gap-1 p-2 sm:px-3 sm:py-2 rounded-xl border bg-white hover:bg-stone-100 text-stone-800 border-stone-300 text-xs font-bold transition cursor-pointer"
+            >
+              <Undo2 className="w-4 h-4" />
+              <span className="hidden md:inline">실행 취소</span>
+              <span className="px-1.5 rounded-full bg-stone-200 text-stone-700 text-[10px]">
                 {undoStack.length}
               </span>
-            )}
-          </button>
+            </button>
+          )}
 
           <button
             onClick={() => requireAuth(null, () => setShowGuidelineModal(true))}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs md:text-sm font-bold transition cursor-pointer"
+            title="우리 원 양식 학습"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs md:text-sm font-bold transition cursor-pointer"
           >
             <BookOpen className="w-4 h-4 text-amber-600" />
-            <span className="hidden sm:inline">우리 원 양식 학습</span>
+            <span>양식 학습</span>
             {!currentUser && <Lock className="w-3.5 h-3.5 text-amber-600" />}
           </button>
 
@@ -1256,21 +1276,20 @@ export default function App() {
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploading}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs md:text-sm font-bold shadow-2xs transition cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shadow-2xs transition cursor-pointer"
           >
             <Upload className="w-4 h-4" />
-            <span className="hidden md:inline">
-              {isUploading ? '클라우드 저장 중...' : '사진 올리기'}
-            </span>
+            <span>{isUploading ? '저장 중' : '사진 올리기'}</span>
           </button>
 
           {currentUser ? (
             <button
               onClick={handleLogout}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition cursor-pointer"
+              title="로그아웃"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">로그아웃</span>
+              <span>로그아웃</span>
             </button>
           ) : (
             <button
@@ -1279,25 +1298,155 @@ export default function App() {
                 setAuthMode('login');
                 setShowAuthModal(true);
               }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs md:text-sm font-bold transition cursor-pointer"
+              className="flex items-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-bold transition cursor-pointer"
             >
-              <LogIn className="w-4 h-4 text-amber-400" />
-              <span>로그인 / 가입</span>
+              <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+              <span>로그인</span>
             </button>
           )}
         </div>
       </header>
 
-      {/* 메인 레이아웃 */}
+      {/* ================= 모바일 / 좁은 창 전용 슬라이드 드로어 메뉴 ================= */}
+      {isMobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          {/* 어두운 배경 오버레이 (클릭 시 닫힘) */}
+          <div
+            onClick={() => setIsMobileDrawerOpen(false)}
+            className="fixed inset-0 bg-stone-900/50 backdrop-blur-xs transition-opacity"
+          />
+
+          {/* 왼쪽 슬라이드 패널 */}
+          <div className="relative w-72 max-w-[82vw] bg-white h-full shadow-2xl flex flex-col justify-between p-4 z-10 overflow-y-auto">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white">
+                    <GraduationCap className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="font-black text-base text-stone-900">
+                      Edu<span className="text-amber-500">Aid</span> 메뉴
+                    </div>
+                    <div className="text-[11px] text-stone-500">
+                      {currentUser
+                        ? `${currentUser.centerName} · ${currentUser.name} 선생님`
+                        : '게스트 체험 모드'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setIsMobileDrawerOpen(false)}
+                  className="p-2 rounded-xl bg-stone-100 text-stone-600 hover:text-stone-900 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  const isLocked = item.requiresAuth && !currentUser;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => handleNavClick(item)}
+                      className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl transition cursor-pointer ${
+                        isActive
+                          ? 'bg-amber-400 text-stone-900 font-extrabold shadow-2xs'
+                          : 'text-stone-700 hover:bg-amber-50 font-bold'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 text-left">
+                        <Icon className="w-5 h-5 shrink-0" />
+                        <div>
+                          <div className="text-sm">{item.label}</div>
+                          <div className="text-[11px] font-normal opacity-80">{item.desc}</div>
+                        </div>
+                      </div>
+                      {isLocked && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-stone-800 text-amber-300 text-[10px] font-bold flex items-center gap-0.5">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>회원</span>
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 모바일 드로어 내 우리 원 양식 학습 & 실행 취소 바로가기 */}
+              <div className="pt-2 border-t border-stone-100 space-y-2">
+                <button
+                  onClick={() => requireAuth(null, () => setShowGuidelineModal(true))}
+                  className="w-full flex items-center justify-between px-3.5 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-amber-600" />
+                    <span>우리 원 양식 학습 ({learnedRules.length}건)</span>
+                  </span>
+                  {!currentUser && <Lock className="w-3.5 h-3.5 text-amber-600" />}
+                </button>
+
+                {undoStack.length > 0 && (
+                  <button
+                    onClick={() => {
+                      handleUndo();
+                      setIsMobileDrawerOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-stone-100 text-stone-800 text-xs font-bold cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Undo2 className="w-4 h-4" />
+                      <span>직전 작업 실행 취소</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-stone-300 text-[10px]">
+                      {undoStack.length}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-stone-100">
+              {currentUser ? (
+                <button
+                  onClick={handleLogout}
+                  className="w-full py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>로그아웃</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setIsMobileDrawerOpen(false);
+                    setAuthMode('signup');
+                    setShowAuthModal(true);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-stone-900 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4 text-amber-400" />
+                  <span>무료 회원가입하고 전체 열기</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 메인 레이아웃 (데스크톱 사이드바 + 본문) ================= */}
       <div className="flex-1 flex flex-col md:flex-row w-full">
+        {/* 데스크톱(md 이상) 전용 좌측 사이드바 */}
         <aside
           onMouseEnter={() => setIsSidebarHovered(true)}
           onMouseLeave={() => setIsSidebarHovered(false)}
-          className={`bg-white md:border-r border-b md:border-b-0 border-amber-200/70 p-2.5 md:py-4 flex md:flex-col justify-between transition-all duration-300 ease-in-out shrink-0 z-20 ${
-            isSidebarExpanded ? 'w-full md:w-64' : 'w-full md:w-[76px]'
+          className={`hidden md:flex bg-white border-r border-amber-200/70 py-4 px-2.5 flex-col justify-between transition-all duration-300 ease-in-out shrink-0 z-20 ${
+            isSidebarExpanded ? 'w-64' : 'w-[76px]'
           }`}
         >
-          <div className="flex md:flex-col gap-2 overflow-x-auto w-full">
+          <div className="flex flex-col gap-2 w-full">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -1306,16 +1455,10 @@ export default function App() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => {
-                    if (item.requiresAuth) {
-                      requireAuth(item.id);
-                    } else {
-                      setActiveTab(item.id);
-                    }
-                  }}
+                  onClick={() => handleNavClick(item)}
                   title={!isSidebarExpanded ? item.label : undefined}
                   className={`relative flex items-center gap-3.5 px-3.5 py-3 rounded-2xl transition-all cursor-pointer shrink-0 ${
-                    isSidebarExpanded ? 'justify-start' : 'md:justify-center'
+                    isSidebarExpanded ? 'justify-start' : 'justify-center'
                   } ${
                     isActive
                       ? 'bg-amber-400 text-stone-900 font-extrabold shadow-2xs'
@@ -1325,7 +1468,7 @@ export default function App() {
                   <div className="relative shrink-0">
                     <Icon className="w-5 h-5" />
                     {isLocked && !isSidebarExpanded && (
-                      <span className="hidden md:flex absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-stone-800 text-amber-400 items-center justify-center">
+                      <span className="flex absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-stone-800 text-amber-400 items-center justify-center">
                         <Lock className="w-2.5 h-2.5" />
                       </span>
                     )}
@@ -1333,14 +1476,12 @@ export default function App() {
 
                   <div
                     className={`flex-1 flex items-center justify-between overflow-hidden transition-all duration-200 ${
-                      isSidebarExpanded
-                        ? 'opacity-100 w-auto'
-                        : 'md:opacity-0 md:w-0 md:hidden flex'
+                      isSidebarExpanded ? 'opacity-100 w-auto flex' : 'opacity-0 w-0 hidden'
                     }`}
                   >
                     <div className="text-left">
                       <div className="text-sm whitespace-nowrap">{item.label}</div>
-                      <div className="text-[11px] font-normal opacity-80 whitespace-nowrap hidden md:block">
+                      <div className="text-[11px] font-normal opacity-80 whitespace-nowrap">
                         {item.desc}
                       </div>
                     </div>
@@ -1356,7 +1497,7 @@ export default function App() {
             })}
           </div>
 
-          <div className="hidden md:block pt-4 border-t border-stone-100">
+          <div className="pt-4 border-t border-stone-100">
             {isSidebarExpanded ? (
               currentUser ? (
                 <div
@@ -1402,19 +1543,19 @@ export default function App() {
           </div>
         </aside>
 
-        {/* 우측 메인 작업 화면 */}
-        <main className="flex-1 p-5 md:p-7 pb-28 max-w-[1360px] mx-auto w-full">
+        {/* 우측 메인 작업 화면 (모바일 하단 탭 바 여백 pb-28 확보) */}
+        <main className="flex-1 p-3.5 sm:p-5 md:p-7 pb-32 md:pb-24 max-w-[1360px] mx-auto w-full">
           {/* ================= TAB 1: 사진 자동 정리 ================= */}
           {activeTab === 'photos' && (
-            <div className="space-y-6">
+            <div className="space-y-4 sm:space-y-6">
               {!currentUser && (
-                <div className="bg-gradient-to-r from-amber-100 via-orange-50 to-amber-50 border border-amber-300 rounded-3xl p-4 px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="px-2.5 py-1 rounded-full bg-amber-500 text-white text-xs font-extrabold shrink-0">
+                <div className="bg-gradient-to-r from-amber-100 via-orange-50 to-amber-50 border border-amber-300 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-2.5 sm:gap-3">
+                    <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-amber-500 text-white text-[11px] sm:text-xs font-extrabold shrink-0 mt-0.5 sm:mt-0">
                       무료 체험 중
                     </span>
-                    <p className="text-xs sm:text-sm font-semibold text-stone-800">
-                      회원가입 없이 <strong>AI 사진 분류와 중복 컷 정리</strong>를 먼저 체험해 보세요! 로그인하면 올린 사진이 <strong>클라우드에 영구 저장</strong>되고 AI 레포트·포트폴리오와 바로 연결됩니다.
+                    <p className="text-xs sm:text-sm font-semibold text-stone-800 leading-relaxed">
+                      회원가입 없이 <strong>AI 사진 분류와 중복 컷 정리</strong>를 먼저 체험해 보세요! 로그인하면 올린 사진이 <strong>클라우드에 영구 저장</strong>됩니다.
                     </p>
                   </div>
                   <button
@@ -1422,59 +1563,59 @@ export default function App() {
                       setAuthMode('signup');
                       setShowAuthModal(true);
                     }}
-                    className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shrink-0 cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shrink-0 cursor-pointer text-center"
                   >
                     무료 가입하고 전체 열기 →
                   </button>
                 </div>
               )}
 
-              <div className="bg-white border-2 border-dashed border-amber-300 rounded-3xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                    <ImageIcon className="w-6 h-6" />
+              <div className="bg-white border-2 border-dashed border-amber-300 rounded-2xl sm:rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3 sm:gap-4">
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <ImageIcon className="w-5 h-5 sm:w-6 sm:h-6" />
                   </div>
                   <div>
-                    <h2 className="text-base font-bold text-stone-900">
-                      오늘 찍은 사진 100~200장을 한 번에 올려주세요
+                    <h2 className="text-sm sm:text-base font-bold text-stone-900">
+                      오늘 찍은 사진 한 번에 올리기
                     </h2>
-                    <p className="text-sm text-stone-500">
+                    <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
                       {currentUser
                         ? '로그인 상태이므로 선택한 실제 사진이 클라우드에 영구 보관됩니다.'
                         : 'AI가 흔들리거나 중복된 사진을 묶어주고 아이별 얼굴을 찾아 분류합니다.'}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
                   <button
                     onClick={() => handleBulkUpload({ target: { files: [] } })}
                     disabled={isUploading}
-                    className="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-bold transition cursor-pointer"
+                    className="flex-1 sm:flex-initial px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs sm:text-sm font-bold transition cursor-pointer"
                   >
-                    {isUploading ? '클라우드 업로드 중...' : '+ 샘플 사진 불러오기'}
+                    {isUploading ? '불러오는 중...' : '+ 샘플 불러오기'}
                   </button>
                   <button
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isUploading}
-                    className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold shadow-2xs transition cursor-pointer"
+                    className="flex-1 sm:flex-initial px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shadow-2xs transition cursor-pointer"
                   >
-                    {isUploading ? '저장 중...' : '내 PC/폰 사진 선택'}
+                    {isUploading ? '저장 중...' : '사진 선택'}
                   </button>
                 </div>
               </div>
 
-              <div className="bg-white rounded-3xl p-5 border border-stone-200/80 shadow-2xs space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-stone-200/80 shadow-2xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 no-scrollbar">
                     <button
                       onClick={() => setSelectedChildFilter('all')}
-                      className={`px-4 py-2 rounded-full text-sm font-bold transition cursor-pointer ${
+                      className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
                         selectedChildFilter === 'all'
                           ? 'bg-stone-800 text-white'
                           : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                       }`}
                     >
-                      전체 사진 ({photos.length})
+                      전체 ({photos.length})
                     </button>
                     {children.map((child) => {
                       const count = photos.filter((p) => p.childIds.includes(child.id)).length;
@@ -1483,15 +1624,15 @@ export default function App() {
                         <button
                           key={child.id}
                           onClick={() => setSelectedChildFilter(child.id)}
-                          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-sm font-bold border transition cursor-pointer ${
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition cursor-pointer shrink-0 ${
                             isSelected
                               ? 'bg-amber-400 border-amber-500 text-stone-900 shadow-2xs'
                               : 'bg-white border-stone-200 text-stone-700 hover:bg-amber-50'
                           }`}
                         >
-                          <span className="text-base">{child.avatar}</span>
+                          <span>{child.avatar}</span>
                           <span>{child.name}</span>
-                          <span className="text-xs opacity-75">({count})</span>
+                          <span className="text-[11px] opacity-75">({count})</span>
                         </button>
                       );
                     })}
@@ -1499,7 +1640,7 @@ export default function App() {
 
                   <button
                     onClick={() => setOnlyBestCut(!onlyBestCut)}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    className={`self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
                       onlyBestCut
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                         : 'bg-stone-50 border-stone-200 text-stone-600'
@@ -1511,14 +1652,14 @@ export default function App() {
                 </div>
 
                 {filteredPhotos.length === 0 ? (
-                  <div className="py-16 text-center space-y-2 bg-stone-50 rounded-2xl">
+                  <div className="py-12 text-center space-y-2 bg-stone-50 rounded-2xl">
                     <p className="text-sm font-bold text-stone-500">표시할 사진이 없습니다.</p>
                     <p className="text-xs text-stone-400">
-                      상단의 [사진 올리기] 버튼을 누르거나 [실행 취소]로 삭제한 사진을 복구할 수 있습니다.
+                      상단의 [사진 올리기] 버튼을 누르거나 실행 취소로 삭제한 사진을 복구할 수 있습니다.
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 pt-1">
                     {filteredPhotos.map((photo) => {
                       const isChecked = selectedPhotoIds.includes(photo.id);
                       const isCloudSaved = photo.id.startsWith('up_');
@@ -1539,7 +1680,7 @@ export default function App() {
                               className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                             />
                             <div
-                              className={`absolute top-3 left-3 w-7 h-7 rounded-full flex items-center justify-center border-2 transition ${
+                              className={`absolute top-2.5 left-2.5 w-7 h-7 rounded-full flex items-center justify-center border-2 transition ${
                                 isChecked
                                   ? 'bg-amber-500 border-amber-500 text-white'
                                   : 'bg-white/85 border-stone-300 text-transparent'
@@ -1549,21 +1690,21 @@ export default function App() {
                             </div>
 
                             {isCloudSaved ? (
-                              <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-emerald-600/90 text-white text-[11px] font-bold flex items-center gap-1 backdrop-blur-xs">
+                              <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-emerald-600/90 text-white text-[10px] font-bold flex items-center gap-1 backdrop-blur-xs">
                                 <CloudCheck className="w-3 h-3" />
-                                <span>클라우드 저장됨</span>
+                                <span>클라우드</span>
                               </div>
                             ) : (
                               photo.similarCount > 1 && (
-                                <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-stone-900/75 text-white text-[11px] font-semibold flex items-center gap-1 backdrop-blur-xs">
+                                <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-stone-900/75 text-white text-[10px] font-semibold flex items-center gap-1 backdrop-blur-xs">
                                   <Layers className="w-3 h-3 text-amber-300" />
-                                  <span>유사 {photo.similarCount}장 묶음</span>
+                                  <span>유사 {photo.similarCount}장</span>
                                 </div>
                               )
                             )}
 
                             {photo.isBest && (
-                              <div className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-md bg-emerald-500 text-white text-[11px] font-bold shadow-2xs">
+                              <div className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[10px] font-bold shadow-2xs">
                                 AI 베스트 컷
                               </div>
                             )}
@@ -1571,20 +1712,22 @@ export default function App() {
                             <button
                               onClick={(e) => handleDeleteSinglePhoto(e, photo)}
                               title="이 사진 삭제"
-                              className="absolute bottom-2.5 right-3 p-2 rounded-full bg-white/90 hover:bg-rose-500 text-stone-600 hover:text-white shadow-sm opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                              className="absolute bottom-2.5 right-2.5 p-2 rounded-full bg-white/90 hover:bg-rose-500 text-stone-600 hover:text-white shadow-sm opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
 
-                          <div className="p-3.5 bg-white">
+                          <div className="p-3 sm:p-3.5 bg-white">
                             <div className="flex items-center justify-between mb-1">
-                              <span className="text-xs font-semibold text-amber-700">
+                              <span className="text-[11px] sm:text-xs font-semibold text-amber-700 truncate">
                                 {photo.activity}
                               </span>
-                              <span className="text-[11px] text-stone-400">{photo.date}</span>
+                              <span className="text-[10px] sm:text-[11px] text-stone-400 shrink-0">
+                                {photo.date}
+                              </span>
                             </div>
-                            <h3 className="font-bold text-sm text-stone-800 mb-2.5 truncate">
+                            <h3 className="font-bold text-sm text-stone-800 mb-2 truncate">
                               {photo.title}
                             </h3>
                             <div className="flex flex-wrap gap-1.5">
@@ -1594,7 +1737,7 @@ export default function App() {
                                 return (
                                   <span
                                     key={cid}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold border ${c.color}`}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${c.color}`}
                                   >
                                     <span>{c.avatar}</span>
                                     <span>{c.name}</span>
@@ -1610,45 +1753,43 @@ export default function App() {
                 )}
               </div>
 
+              {/* 사진 선택 시 하단 플로팅 액션 바 (모바일 하단 탭 바 위에 띄움: bottom-20) */}
               {selectedPhotoIds.length > 0 && (
-                <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 bg-stone-900 text-white px-5 py-3.5 rounded-2xl shadow-xl flex flex-wrap items-center justify-center gap-2.5 border border-stone-700 max-w-[96vw]">
-                  <span className="text-xs sm:text-sm font-bold text-amber-300 mr-1">
-                    {selectedPhotoIds.length}장 선택됨
+                <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-stone-900 text-white px-3.5 py-2.5 sm:px-5 sm:py-3.5 rounded-2xl shadow-xl flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 border border-stone-700 w-[94vw] sm:w-auto max-w-2xl">
+                  <span className="text-xs font-bold text-amber-300 mr-1">
+                    {selectedPhotoIds.length}장
                   </span>
                   <button
                     onClick={handleSaveSelectedToAlbum}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-extrabold transition cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[11px] sm:text-xs font-extrabold transition cursor-pointer"
                   >
-                    {!currentUser && <Lock className="w-3 h-3" />}
                     <Album className="w-3.5 h-3.5" />
-                    <span>사진 앨범 저장</span>
+                    <span>앨범 저장</span>
                   </button>
                   <button
                     onClick={() => sendSelectedToService('report')}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-900 text-xs font-extrabold transition cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-900 text-[11px] sm:text-xs font-extrabold transition cursor-pointer"
                   >
-                    {!currentUser && <Lock className="w-3 h-3" />}
                     <FileText className="w-3.5 h-3.5" />
-                    <span>레포트 카드 쓰기</span>
+                    <span>레포트</span>
                   </button>
                   <button
                     onClick={() => sendSelectedToService('portfolio')}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 text-xs font-extrabold transition cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 text-[11px] sm:text-xs font-extrabold transition cursor-pointer"
                   >
-                    {!currentUser && <Lock className="w-3 h-3" />}
                     <LayoutGrid className="w-3.5 h-3.5" />
-                    <span>포트폴리오 만들기</span>
+                    <span>포트폴리오</span>
                   </button>
                   <button
                     onClick={handleDeleteSelectedPhotos}
-                    className="flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-bold transition cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white text-[11px] sm:text-xs font-bold transition cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>삭제</span>
                   </button>
                   <button
                     onClick={() => setSelectedPhotoIds([])}
-                    className="text-xs text-stone-400 hover:text-white cursor-pointer px-1"
+                    className="text-[11px] text-stone-400 hover:text-white cursor-pointer px-1"
                   >
                     해제
                   </button>
@@ -1659,11 +1800,11 @@ export default function App() {
 
           {/* ================= TAB 2: 우리 반 원아 DB ================= */}
           {activeTab === 'children' && currentUser && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-4 bg-white rounded-3xl p-5 border border-stone-200/80 space-y-3 h-fit">
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-base font-extrabold text-stone-900">
-                    {currentUser.centerName} 원아 목록 ({children.length}명)
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+              <div className="lg:col-span-4 bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-stone-200/80 space-y-3 h-fit">
+                <div className="flex items-center justify-between mb-1">
+                  <h2 className="text-sm sm:text-base font-extrabold text-stone-900">
+                    {currentUser.centerName} 원아 ({children.length}명)
                   </h2>
                   <button
                     onClick={() => setShowAddChildModal(true)}
@@ -1674,30 +1815,35 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="space-y-2">
+                {/* 모바일에서는 가로 스크롤 칩 형태, 데스크톱에서는 세로 카드 목록 */}
+                <div className="flex lg:flex-col gap-2 overflow-x-auto pb-1 lg:pb-0">
                   {children.map((child) => {
                     const isSelected = child.id === activeChild.id;
                     return (
                       <button
                         key={child.id}
                         onClick={() => setActiveChildId(child.id)}
-                        className={`w-full flex items-center justify-between p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+                        className={`flex items-center justify-between p-2.5 sm:p-3.5 rounded-2xl border text-left transition cursor-pointer shrink-0 lg:w-full ${
                           isSelected
                             ? 'bg-amber-50 border-amber-400 shadow-2xs'
                             : 'bg-white border-stone-200 hover:bg-stone-50'
                         }`}
                       >
-                        <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-2xl bg-amber-100/80 flex items-center justify-center text-2xl">
+                        <div className="flex items-center gap-2.5 sm:gap-3">
+                          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-amber-100/80 flex items-center justify-center text-xl sm:text-2xl">
                             {child.avatar}
                           </div>
                           <div>
-                            <div className="font-bold text-stone-900 text-sm">{child.name}</div>
-                            <div className="text-xs text-stone-500">{child.age}</div>
+                            <div className="font-bold text-stone-900 text-xs sm:text-sm whitespace-nowrap">
+                              {child.name}
+                            </div>
+                            <div className="text-[11px] text-stone-500 hidden sm:block">
+                              {child.age}
+                            </div>
                           </div>
                         </div>
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-stone-100 text-stone-600">
-                          기록 {child.notes.length}건
+                        <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-stone-100 text-stone-600 shrink-0">
+                          {child.notes.length}건
                         </span>
                       </button>
                     );
@@ -1705,61 +1851,61 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="lg:col-span-8 bg-white rounded-3xl p-6 border border-stone-200/80 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-stone-100">
-                  <div className="flex items-center gap-4">
-                    <div className="w-16 h-16 rounded-3xl bg-amber-100 flex items-center justify-center text-4xl shadow-2xs">
+              <div className="lg:col-span-8 bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-stone-200/80 space-y-5 sm:space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-100">
+                  <div className="flex items-center gap-3 sm:gap-4">
+                    <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl sm:rounded-3xl bg-amber-100 flex items-center justify-center text-3xl sm:text-4xl shadow-2xs shrink-0">
                       {activeChild.avatar}
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-xl font-extrabold text-stone-900">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-lg sm:text-xl font-extrabold text-stone-900">
                           {activeChild.name}
                         </h2>
-                        <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                          클라우드 DB 연동됨
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                          클라우드 연동
                         </span>
                       </div>
-                      <p className="text-sm text-stone-500 mt-0.5">
-                        여기에 기록된 성격과 일상 메모는 AI 레포트·포트폴리오 작성 시 자동 반영됩니다.
+                      <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
+                        성격과 일상 메모는 AI 레포트·포트폴리오 작성 시 자동 반영됩니다.
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <button
                       onClick={() => {
                         setSelectedChildFilter(activeChild.id);
                         setActiveTab('photos');
                         showToast(`${activeChild.name} 원아의 사진만 필터링하여 보여드립니다.`);
                       }}
-                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-bold transition cursor-pointer"
+                      className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs sm:text-sm font-bold transition cursor-pointer"
                     >
                       <Search className="w-4 h-4 text-amber-600" />
-                      <span>이 아이 사진 찾기</span>
+                      <span>사진 찾기</span>
                     </button>
                     <button
                       onClick={() => {
                         setRepChildId(activeChild.id);
                         setActiveTab('report');
                       }}
-                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold shadow-2xs transition cursor-pointer"
+                      className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shadow-2xs transition cursor-pointer"
                     >
                       <FileText className="w-4 h-4" />
-                      <span>레포트 카드 쓰기 →</span>
+                      <span>레포트 쓰기 →</span>
                     </button>
                   </div>
                 </div>
 
                 <div>
-                  <h3 className="text-sm font-bold text-stone-800 mb-2.5">
-                    성격 및 놀이 특성 키워드 (AI 반영 핵심 태그)
+                  <h3 className="text-xs sm:text-sm font-bold text-stone-800 mb-2">
+                    성격 및 놀이 특성 키워드
                   </h3>
-                  <div className="flex flex-wrap gap-2 mb-3">
+                  <div className="flex flex-wrap gap-1.5 sm:gap-2 mb-3">
                     {activeChild.tags.map((tag, i) => (
                       <span
                         key={i}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold"
                       >
                         <span>{tag}</span>
                         <button
@@ -1788,61 +1934,63 @@ export default function App() {
                       </span>
                     ))}
                   </div>
-                  <div className="flex gap-2 max-w-md">
+                  <div className="flex gap-2">
                     <input
                       type="text"
                       value={newTagInput}
                       onChange={(e) => setNewTagInput(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleAddTag()}
-                      placeholder="예: #호기심많음, #정리정돈잘함"
-                      className="flex-1 px-3.5 py-2 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-amber-400"
+                      placeholder="예: #호기심많음"
+                      className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-amber-400"
                     />
                     <button
                       onClick={handleAddTag}
-                      className="px-4 py-2 rounded-xl bg-stone-800 text-white text-xs font-bold hover:bg-stone-700 cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-stone-800 text-white text-xs font-bold hover:bg-stone-700 cursor-pointer shrink-0"
                     >
-                      태그 추가
+                      추가
                     </button>
                   </div>
                 </div>
 
                 <div>
-                  <h3 className="text-sm font-bold text-stone-800 mb-2.5">
-                    누적 관찰 메모장 (선생님 수시 기록)
+                  <h3 className="text-xs sm:text-sm font-bold text-stone-800 mb-2">
+                    누적 관찰 메모장
                   </h3>
-                  <div className="flex gap-2 mb-4">
+                  <div className="flex flex-col sm:flex-row gap-2 mb-4">
                     <input
                       type="text"
                       value={newNoteInput}
                       onChange={(e) => setNewNoteInput(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleAddNote()}
-                      placeholder={`${activeChild.name}의 오늘 특이사항이나 칭찬할 행동을 짧게 적어두세요...`}
-                      className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-amber-400"
+                      placeholder={`${activeChild.name}의 오늘 특이사항이나 칭찬할 행동을 적어두세요...`}
+                      className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-amber-400"
                     />
                     <button
                       onClick={handleAddNote}
-                      className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold shrink-0 cursor-pointer"
+                      className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shrink-0 cursor-pointer"
                     >
-                      DB에 저장
+                      DB 저장
                     </button>
                   </div>
 
                   <div className="space-y-2.5">
                     {activeChild.notes.length === 0 ? (
-                      <p className="text-sm text-stone-400 py-4 text-center bg-stone-50 rounded-2xl">
-                        아직 기록된 관찰 메모가 없습니다. 첫 메모를 남겨보세요!
+                      <p className="text-xs sm:text-sm text-stone-400 py-4 text-center bg-stone-50 rounded-2xl">
+                        아직 기록된 관찰 메모가 없습니다.
                       </p>
                     ) : (
                       activeChild.notes.map((note) => (
                         <div
                           key={note.id}
-                          className="p-4 rounded-2xl bg-[#FDFBF7] border border-amber-200/60 flex items-start justify-between gap-3"
+                          className="p-3.5 rounded-2xl bg-[#FDFBF7] border border-amber-200/60 flex items-start justify-between gap-3"
                         >
                           <div>
-                            <span className="text-xs font-bold text-amber-700 block mb-1">
+                            <span className="text-[11px] font-bold text-amber-700 block mb-1">
                               {note.date} 관찰 기록
                             </span>
-                            <p className="text-sm text-stone-700 leading-relaxed">{note.text}</p>
+                            <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
+                              {note.text}
+                            </p>
                           </div>
                           <button
                             onClick={async () => {
@@ -1863,7 +2011,7 @@ export default function App() {
                               if (targetUpdated) await syncChildToDb(targetUpdated);
                               showToast('관찰 메모가 삭제되었습니다.', true);
                             }}
-                            className="text-stone-400 hover:text-rose-500 cursor-pointer"
+                            className="text-stone-400 hover:text-rose-500 cursor-pointer shrink-0"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1878,20 +2026,20 @@ export default function App() {
 
           {/* ================= TAB 3: AI 레포트 카드 ================= */}
           {activeTab === 'report' && currentUser && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-stone-200/80 space-y-5 h-fit">
-                <div className="flex items-center justify-between">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+              <div className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-stone-200/80 space-y-4 sm:space-y-5 h-fit">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-amber-500" />
-                    <h2 className="text-base font-extrabold text-stone-900">
+                    <FileText className="w-5 h-5 text-amber-500 shrink-0" />
+                    <h2 className="text-sm sm:text-base font-extrabold text-stone-900">
                       AI 레포트 카드 생성기
                     </h2>
                   </div>
                   <button
                     onClick={() => setShowGuidelineModal(true)}
-                    className="text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg cursor-pointer transition"
+                    className="text-[11px] sm:text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg cursor-pointer transition shrink-0"
                   >
-                    학습 규칙 {learnedRules.length}건 적용 중 ✎
+                    규칙 {learnedRules.length}건 ✎
                   </button>
                 </div>
 
@@ -1904,19 +2052,19 @@ export default function App() {
                       <button
                         key={c.id}
                         onClick={() => setRepChildId(c.id)}
-                        className={`flex items-center gap-2 p-2.5 rounded-xl border text-sm font-bold transition cursor-pointer ${
+                        className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs sm:text-sm font-bold transition cursor-pointer ${
                           repChildId === c.id
                             ? 'bg-amber-100 border-amber-400 text-stone-900'
                             : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
                         }`}
                       >
                         <span>{c.avatar}</span>
-                        <span>{c.name}</span>
+                        <span className="truncate">{c.name}</span>
                       </button>
                     ))}
                   </div>
-                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50/70 text-xs text-amber-900">
-                    <strong>연동된 성향:</strong> {repChild.tags.join(' ')} (메모 {repChild.notes.length}건 반영)
+                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50/70 text-[11px] sm:text-xs text-amber-900">
+                    <strong>연동 성향:</strong> {repChild.tags.join(' ')} (메모 {repChild.notes.length}건)
                   </div>
                 </div>
 
@@ -1928,7 +2076,7 @@ export default function App() {
                     type="text"
                     value={repTitle}
                     onChange={(e) => setRepTitle(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-amber-400"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-amber-400"
                   />
                 </div>
 
@@ -1940,7 +2088,7 @@ export default function App() {
                     rows={4}
                     value={repFact}
                     onChange={(e) => setRepFact(e.target.value)}
-                    className="w-full p-3.5 rounded-xl border border-stone-200 text-sm leading-relaxed focus:outline-none focus:border-amber-400"
+                    className="w-full p-3.5 rounded-xl border border-stone-200 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-amber-400"
                   />
                 </div>
 
@@ -1948,7 +2096,7 @@ export default function App() {
                   <label className="block text-xs font-bold text-stone-600 mb-1.5">
                     레포트 문체 스타일
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                     {[
                       { id: 'warm', label: '따뜻한 학부모용' },
                       { id: 'objective', label: '관찰일지 평가용' },
@@ -1957,7 +2105,7 @@ export default function App() {
                       <button
                         key={t.id}
                         onClick={() => setRepTone(t.id)}
-                        className={`py-2 px-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        className={`py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition cursor-pointer ${
                           repTone === t.id
                             ? 'bg-stone-800 text-white border-stone-800'
                             : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
@@ -1976,15 +2124,15 @@ export default function App() {
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>
-                    {isGeneratingRep ? 'EduAid AI가 작성 중입니다...' : 'AI 레포트 카드 자동 생성'}
+                    {isGeneratingRep ? 'EduAid AI 작성 중...' : 'AI 레포트 카드 자동 생성'}
                   </span>
                 </button>
               </div>
 
-              <div className="lg:col-span-7 space-y-5">
-                <div className="bg-white rounded-3xl p-6 border border-stone-200/80 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-base font-extrabold text-stone-900">
+              <div className="lg:col-span-7 space-y-4 sm:space-y-5">
+                <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-stone-200/80 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm sm:text-base font-extrabold text-stone-900">
                       생성된 레포트 카드 (직접 수정 가능)
                     </h2>
                     <div className="flex items-center gap-2">
@@ -1997,33 +2145,33 @@ export default function App() {
                         className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" />
-                        <span>텍스트 복사</span>
+                        <span>복사</span>
                       </button>
                       <button
                         onClick={handleSaveReportToArchive}
-                        className="flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>레포트 보관함에 저장</span>
+                        <span>보관함 저장</span>
                       </button>
                     </div>
                   </div>
 
                   <textarea
-                    rows={9}
+                    rows={8}
                     value={repResult}
                     onChange={(e) => setRepResult(e.target.value)}
-                    placeholder="왼쪽에서 [AI 레포트 카드 자동 생성] 버튼을 누르면 원아 성향과 양식 규칙을 반영한 초안이 완성됩니다."
-                    className="w-full p-4 rounded-2xl bg-[#FDFBF7] border border-amber-200 text-sm text-stone-800 leading-relaxed focus:outline-none focus:border-amber-400"
+                    placeholder="위에서 [AI 레포트 카드 자동 생성] 버튼을 누르면 원아 성향과 양식 규칙을 반영한 초안이 완성됩니다."
+                    className="w-full p-3.5 sm:p-4 rounded-2xl bg-[#FDFBF7] border border-amber-200 text-xs sm:text-sm text-stone-800 leading-relaxed focus:outline-none focus:border-amber-400"
                   />
 
-                  <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
+                  <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
                         <Wand2 className="w-3.5 h-3.5 text-amber-600" />
                         <span>AI에게 바로 피드백하여 다듬기</span>
                       </span>
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {['더 따뜻하게', '핵심만 짧게', '사회성 강조'].map((chip) => (
                           <button
                             key={chip}
@@ -2036,7 +2184,7 @@ export default function App() {
                         ))}
                       </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
                         value={repFeedback}
@@ -2044,13 +2192,13 @@ export default function App() {
                         onKeyDown={(e) =>
                           e.key === 'Enter' && repFeedback.trim() && handleGenerateReport(repFeedback)
                         }
-                        placeholder="예: 친구와 블록을 양보한 부분을 조금 더 칭찬해 주고, 분량을 살짝 늘려줘"
-                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-amber-200 text-xs sm:text-sm focus:outline-none focus:border-amber-500"
+                        placeholder="예: 친구와 양보한 부분을 조금 더 칭찬해 줘"
+                        className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white border border-amber-200 text-xs sm:text-sm focus:outline-none focus:border-amber-500"
                       />
                       <button
                         onClick={() => repFeedback.trim() && handleGenerateReport(repFeedback)}
                         disabled={isGeneratingRep || !repFeedback.trim()}
-                        className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>{isGeneratingRep ? '수정 중...' : '피드백 반영'}</span>
@@ -2064,11 +2212,11 @@ export default function App() {
 
           {/* ================= TAB 4: AI 포트폴리오 ================= */}
           {activeTab === 'portfolio' && currentUser && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-stone-200/80 space-y-5 h-fit">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+              <div className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-stone-200/80 space-y-4 sm:space-y-5 h-fit">
                 <div className="flex items-center gap-2">
                   <LayoutGrid className="w-5 h-5 text-sky-500" />
-                  <h2 className="text-base font-extrabold text-stone-900">
+                  <h2 className="text-sm sm:text-base font-extrabold text-stone-900">
                     AI 활동 포트폴리오 제작기
                   </h2>
                 </div>
@@ -2086,14 +2234,14 @@ export default function App() {
                           const matchedPhoto = photos.find((p) => p.childIds.includes(c.id));
                           if (matchedPhoto) setPortPhotoUrl(matchedPhoto.url);
                         }}
-                        className={`flex items-center gap-2 p-2.5 rounded-xl border text-sm font-bold transition cursor-pointer ${
+                        className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs sm:text-sm font-bold transition cursor-pointer ${
                           portChildId === c.id
                             ? 'bg-sky-100 border-sky-400 text-stone-900'
                             : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
                         }`}
                       >
                         <span>{c.avatar}</span>
-                        <span>{c.name}</span>
+                        <span className="truncate">{c.name}</span>
                       </button>
                     ))}
                   </div>
@@ -2126,7 +2274,7 @@ export default function App() {
                     type="text"
                     value={portTitle}
                     onChange={(e) => setPortTitle(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-sky-400"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-sky-400"
                   />
                 </div>
 
@@ -2138,7 +2286,7 @@ export default function App() {
                     rows={3}
                     value={portFact}
                     onChange={(e) => setPortFact(e.target.value)}
-                    className="w-full p-3.5 rounded-xl border border-stone-200 text-sm leading-relaxed focus:outline-none focus:border-sky-400"
+                    className="w-full p-3.5 rounded-xl border border-stone-200 text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-sky-400"
                   />
                 </div>
 
@@ -2150,14 +2298,14 @@ export default function App() {
                   <Sparkles className="w-4 h-4" />
                   <span>
                     {isGeneratingPort
-                      ? 'EduAid AI가 문구 작성 중...'
+                      ? 'EduAid AI 문구 작성 중...'
                       : 'AI 포트폴리오 자동 생성'}
                   </span>
                 </button>
               </div>
 
-              <div className="lg:col-span-7 space-y-5">
-                <div className="bg-white rounded-3xl p-6 border border-stone-200/80 space-y-4">
+              <div className="lg:col-span-7 space-y-4 sm:space-y-5">
+                <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-stone-200/80 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       {[
@@ -2168,7 +2316,7 @@ export default function App() {
                         <button
                           key={theme.id}
                           onClick={() => setPortTheme(theme.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition cursor-pointer ${
                             portTheme === theme.id
                               ? 'bg-sky-500 text-white'
                               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -2179,7 +2327,7 @@ export default function App() {
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
                       <button
                         onClick={() =>
                           handleDownloadPortfolioPng(
@@ -2189,15 +2337,15 @@ export default function App() {
                           )
                         }
                         disabled={isExportingImage}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer"
+                        className="flex items-center gap-1 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{isExportingImage ? '저장 중...' : '이미지 저장 (.png)'}</span>
+                        <span>{isExportingImage ? '저장 중' : 'PNG 저장'}</span>
                       </button>
 
                       <button
                         onClick={handleSavePortfolioToArchive}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        className="flex items-center gap-1 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>보관함 저장</span>
@@ -2208,7 +2356,7 @@ export default function App() {
                   {/* 이미지 캡처 대상 포트폴리오 카드뉴스 영역 */}
                   <div
                     ref={portfolioCardRef}
-                    className={`rounded-3xl p-6 border transition-all ${
+                    className={`rounded-2xl sm:rounded-3xl p-4 sm:p-6 border transition-all ${
                       portTheme === 'pastel'
                         ? 'bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 border-amber-200'
                         : portTheme === 'nature'
@@ -2216,22 +2364,22 @@ export default function App() {
                         : 'bg-white border-stone-300 shadow-2xs'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-3xl">{portChild.avatar}</span>
-                        <div>
-                          <div className="text-xs font-bold text-stone-500">
+                    <div className="flex items-center justify-between mb-3 sm:mb-4 gap-2">
+                      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                        <span className="text-2xl sm:text-3xl shrink-0">{portChild.avatar}</span>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold text-stone-500 truncate">
                             {currentUser.centerName} 성장 포트폴리오 · {todayFormatted}
                           </div>
-                          <h3 className="text-lg font-extrabold text-stone-900">
+                          <h3 className="text-base sm:text-lg font-extrabold text-stone-900 truncate">
                             {portChild.name}의 「{portTitle}」
                           </h3>
                         </div>
                       </div>
-                      <Heart className="w-5 h-5 text-rose-400 fill-rose-400" />
+                      <Heart className="w-5 h-5 text-rose-400 fill-rose-400 shrink-0" />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 sm:gap-4 items-center">
                       <div className="sm:col-span-5 aspect-[4/3] rounded-2xl overflow-hidden border-2 border-white shadow-xs">
                         <img
                           src={portPhotoUrl}
@@ -2240,25 +2388,25 @@ export default function App() {
                           className="w-full h-full object-cover"
                         />
                       </div>
-                      <div className="sm:col-span-7 bg-white/95 rounded-2xl p-4 border border-white">
+                      <div className="sm:col-span-7 bg-white/95 rounded-2xl p-3.5 sm:p-4 border border-white">
                         <textarea
                           rows={5}
                           value={portResult}
                           onChange={(e) => setPortResult(e.target.value)}
-                          placeholder="왼쪽에서 [AI 포트폴리오 자동 생성] 버튼을 누르면 사진과 어우러지는 성장 스토리 카드가 완성됩니다."
+                          placeholder="위에서 [AI 포트폴리오 자동 생성] 버튼을 누르면 사진과 어우러지는 성장 스토리 카드가 완성됩니다."
                           className="w-full bg-transparent text-xs sm:text-sm text-stone-700 leading-relaxed focus:outline-none resize-none"
                         />
                       </div>
                     </div>
                   </div>
 
-                  <div className="bg-sky-50/80 border border-sky-200 rounded-2xl p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
+                  <div className="bg-sky-50/80 border border-sky-200 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-sky-900 flex items-center gap-1.5">
                         <Wand2 className="w-3.5 h-3.5 text-sky-600" />
                         <span>포트폴리오 문구 즉시 피드백</span>
                       </span>
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {['감성적인 어조로', '탐구력 강조', '한 줄 더 추가'].map((chip) => (
                           <button
                             key={chip}
@@ -2271,7 +2419,7 @@ export default function App() {
                         ))}
                       </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
                         value={portFeedback}
@@ -2282,14 +2430,14 @@ export default function App() {
                           handleGeneratePortfolio(portFeedback)
                         }
                         placeholder="예: 아이가 집중하던 표정과 성취감을 더 생생하게 묘사해줘"
-                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-sky-200 text-xs sm:text-sm focus:outline-none focus:border-sky-500"
+                        className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white border border-sky-200 text-xs sm:text-sm focus:outline-none focus:border-sky-500"
                       />
                       <button
                         onClick={() =>
                           portFeedback.trim() && handleGeneratePortfolio(portFeedback)
                         }
                         disabled={isGeneratingPort || !portFeedback.trim()}
-                        className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>{isGeneratingPort ? '수정 중...' : '피드백 반영'}</span>
@@ -2303,29 +2451,29 @@ export default function App() {
 
           {/* ================= TAB 5: 나의 보관함 ================= */}
           {activeTab === 'archive' && currentUser && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-4 sm:space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-extrabold text-stone-900">
+                  <h2 className="text-base sm:text-lg font-extrabold text-stone-900">
                     {currentUser.name} 선생님의 클라우드 보관함
                   </h2>
-                  <p className="text-sm text-stone-500">
+                  <p className="text-xs sm:text-sm text-stone-500">
                     사진 앨범, 레포트 카드, 포트폴리오 카드가 클라우드에 영구 보관됩니다.
                   </p>
                 </div>
                 <button
                   onClick={() => window.print()}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-white text-sm font-bold cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>현재 목록 인쇄 / PDF 저장</span>
+                  <span>인쇄 / PDF 저장</span>
                 </button>
               </div>
 
-              <div className="flex flex-wrap gap-2 border-b border-stone-200 pb-3">
+              <div className="flex gap-2 overflow-x-auto border-b border-stone-200 pb-3">
                 <button
                   onClick={() => setArchiveSubTab('albums')}
-                  className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-extrabold transition cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-extrabold transition cursor-pointer shrink-0 ${
                     archiveSubTab === 'albums'
                       ? 'bg-emerald-500 text-white shadow-2xs'
                       : 'bg-white text-stone-600 border border-stone-200 hover:bg-emerald-50'
@@ -2336,7 +2484,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => setArchiveSubTab('reports')}
-                  className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-extrabold transition cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-extrabold transition cursor-pointer shrink-0 ${
                     archiveSubTab === 'reports'
                       ? 'bg-amber-500 text-white shadow-2xs'
                       : 'bg-white text-stone-600 border border-stone-200 hover:bg-amber-50'
@@ -2347,21 +2495,21 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => setArchiveSubTab('portfolios')}
-                  className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-extrabold transition cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-extrabold transition cursor-pointer shrink-0 ${
                     archiveSubTab === 'portfolios'
                       ? 'bg-sky-500 text-white shadow-2xs'
                       : 'bg-white text-stone-600 border border-stone-200 hover:bg-sky-50'
                   }`}
                 >
                   <LayoutGrid className="w-4 h-4" />
-                  <span>포트폴리오 카드 ({savedPortfolios.length})</span>
+                  <span>포트폴리오 ({savedPortfolios.length})</span>
                 </button>
               </div>
 
               {archiveSubTab === 'albums' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                   {savedAlbums.length === 0 ? (
-                    <div className="col-span-2 py-12 text-center bg-white rounded-3xl border border-stone-200 text-sm text-stone-400">
+                    <div className="col-span-2 py-12 text-center bg-white rounded-3xl border border-stone-200 text-xs sm:text-sm text-stone-400">
                       저장된 사진 앨범이 없습니다. [사진 자동 정리]에서 사진을 선택해 앨범으로 저장해 보세요!
                     </div>
                   ) : (
@@ -2370,16 +2518,16 @@ export default function App() {
                       return (
                         <div
                           key={alb.id}
-                          className="bg-white rounded-3xl p-5 border border-stone-200/90 shadow-2xs space-y-3"
+                          className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-stone-200/90 shadow-2xs space-y-3"
                         >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xl">{child.avatar}</span>
-                              <span className="font-extrabold text-sm text-stone-900">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xl shrink-0">{child.avatar}</span>
+                              <span className="font-extrabold text-sm text-stone-900 truncate">
                                 {alb.title}
                               </span>
                             </div>
-                            <span className="text-xs text-stone-400">{alb.date}</span>
+                            <span className="text-xs text-stone-400 shrink-0">{alb.date}</span>
                           </div>
                           <div className="grid grid-cols-3 gap-2">
                             {alb.photoUrls.map((url, idx) => (
@@ -2408,9 +2556,9 @@ export default function App() {
               )}
 
               {archiveSubTab === 'reports' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                   {savedReports.length === 0 ? (
-                    <div className="col-span-2 py-12 text-center bg-white rounded-3xl border border-stone-200 text-sm text-stone-400">
+                    <div className="col-span-2 py-12 text-center bg-white rounded-3xl border border-stone-200 text-xs sm:text-sm text-stone-400">
                       저장된 레포트 카드가 없습니다. [AI 레포트 카드]에서 작성 후 저장해 보세요!
                     </div>
                   ) : (
@@ -2419,7 +2567,7 @@ export default function App() {
                       return (
                         <div
                           key={rep.id}
-                          className="bg-white rounded-3xl p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between space-y-4"
+                          className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between space-y-4"
                         >
                           <div className="space-y-2.5">
                             <div className="flex items-center justify-between">
@@ -2428,14 +2576,16 @@ export default function App() {
                                 <span className="font-bold text-sm text-stone-900">
                                   {child.name}
                                 </span>
-                                <span className="text-xs px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">
-                                  레포트 카드
+                                <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">
+                                  레포트
                                 </span>
                               </div>
                               <span className="text-xs text-stone-400">{rep.date}</span>
                             </div>
-                            <h3 className="font-extrabold text-base text-stone-900">{rep.title}</h3>
-                            <p className="text-sm text-stone-600 leading-relaxed whitespace-pre-line bg-[#FDFBF7] p-3.5 rounded-2xl border border-stone-100">
+                            <h3 className="font-extrabold text-sm sm:text-base text-stone-900">
+                              {rep.title}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-stone-600 leading-relaxed whitespace-pre-line bg-[#FDFBF7] p-3.5 rounded-2xl border border-stone-100">
                               {rep.content}
                             </p>
                           </div>
@@ -2448,7 +2598,7 @@ export default function App() {
                               className="flex items-center gap-1.5 text-xs font-bold text-stone-600 hover:text-stone-900 cursor-pointer"
                             >
                               <Copy className="w-3.5 h-3.5" />
-                              <span>알림장용 텍스트 복사</span>
+                              <span>텍스트 복사</span>
                             </button>
                             <button
                               onClick={() => handleDeleteArchiveItem('report', rep.id)}
@@ -2466,9 +2616,9 @@ export default function App() {
               )}
 
               {archiveSubTab === 'portfolios' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                   {savedPortfolios.length === 0 ? (
-                    <div className="col-span-2 py-12 text-center bg-white rounded-3xl border border-stone-200 text-sm text-stone-400">
+                    <div className="col-span-2 py-12 text-center bg-white rounded-3xl border border-stone-200 text-xs sm:text-sm text-stone-400">
                       저장된 포트폴리오 카드가 없습니다. [AI 포트폴리오]에서 제작 후 저장해 보세요!
                     </div>
                   ) : (
@@ -2477,7 +2627,7 @@ export default function App() {
                       return (
                         <div
                           key={port.id}
-                          className="bg-white rounded-3xl p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between space-y-4"
+                          className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between space-y-4"
                         >
                           <div className="space-y-3">
                             <div className="flex items-center justify-between">
@@ -2486,8 +2636,8 @@ export default function App() {
                                 <span className="font-bold text-sm text-stone-900">
                                   {child.name}
                                 </span>
-                                <span className="text-xs px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 font-semibold">
-                                  포트폴리오 카드
+                                <span className="text-[11px] px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 font-semibold">
+                                  포트폴리오
                                 </span>
                               </div>
                               <span className="text-xs text-stone-400">{port.date}</span>
@@ -2501,10 +2651,10 @@ export default function App() {
                                 />
                               </div>
                             )}
-                            <h3 className="font-extrabold text-base text-stone-900">
+                            <h3 className="font-extrabold text-sm sm:text-base text-stone-900">
                               {port.title}
                             </h3>
-                            <p className="text-sm text-stone-600 leading-relaxed whitespace-pre-line bg-sky-50/40 p-3.5 rounded-2xl border border-sky-100">
+                            <p className="text-xs sm:text-sm text-stone-600 leading-relaxed whitespace-pre-line bg-sky-50/40 p-3.5 rounded-2xl border border-sky-100">
                               {port.content}
                             </p>
                           </div>
@@ -2538,17 +2688,47 @@ export default function App() {
         </main>
       </div>
 
+      {/* ================= 모바일 / 좁은 창 전용 하단 고정 탭 내비게이션 바 ================= */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-amber-200/80 px-1.5 py-1.5 flex items-center justify-around shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          const isLocked = item.requiresAuth && !currentUser;
+          return (
+            <button
+              key={item.id}
+              onClick={() => handleNavClick(item)}
+              className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition cursor-pointer flex-1 ${
+                isActive ? 'text-amber-600 font-extrabold bg-amber-50/90' : 'text-stone-500 font-semibold'
+              }`}
+            >
+              <div className="relative">
+                <Icon className="w-5 h-5" />
+                {isLocked && (
+                  <span className="absolute -top-1 -right-1.5 w-3.5 h-3.5 rounded-full bg-stone-800 text-amber-400 flex items-center justify-center">
+                    <Lock className="w-2 h-2" />
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] mt-1 tracking-tight whitespace-nowrap">
+                {item.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
       {/* ================= 모달 1: 로그인 / 회원가입 ================= */}
       {showAuthModal && (
         <div className="fixed inset-0 z-50 bg-stone-900/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 md:p-7 space-y-5 shadow-2xl border border-amber-200">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-7 space-y-5 shadow-2xl border border-amber-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white">
+                <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white shrink-0">
                   <GraduationCap className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-stone-900">
+                  <h3 className="text-base sm:text-lg font-black text-stone-900">
                     Edu<span className="text-amber-500">Aid</span>{' '}
                     {authMode === 'login' ? '교사 로그인' : '무료 회원가입'}
                   </h3>
@@ -2567,7 +2747,7 @@ export default function App() {
 
             <form onSubmit={handleAuthSubmit} className="space-y-3.5">
               {authMode === 'signup' && (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-xs font-bold text-stone-700 mb-1">
                       선생님 성함 *
@@ -2674,18 +2854,18 @@ export default function App() {
       {/* ================= 모달 2: 우리 원 양식 학습 ================= */}
       {showGuidelineModal && (
         <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-xl border border-amber-200 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-5 shadow-xl border border-amber-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
                   <Wand2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-extrabold text-stone-900">
+                  <h3 className="text-base sm:text-lg font-extrabold text-stone-900">
                     우리 원 레포트 카드 양식 AI 학습
                   </h3>
                   <p className="text-xs text-stone-500">
-                    기존에 작성한 관찰일지·알림장 텍스트 파일을 올리면 EduAid AI가 문체와 규칙을 추출합니다.
+                    관찰일지·알림장 텍스트 파일을 올리면 EduAid AI가 문체와 규칙을 추출합니다.
                   </p>
                 </div>
               </div>
@@ -2700,10 +2880,10 @@ export default function App() {
             <div className="bg-amber-50/70 border border-dashed border-amber-300 rounded-2xl p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-bold text-stone-900">
-                    기존에 작성했던 레포트 카드 / 관찰일지 올리기
+                  <div className="text-xs sm:text-sm font-bold text-stone-900">
+                    기존 레포트 카드 / 관찰일지 올리기
                   </div>
-                  <div className="text-xs text-stone-500">
+                  <div className="text-[11px] sm:text-xs text-stone-500">
                     지원 형식: .txt, .md, .csv, .hwp, .hwpx, .pdf, .docx
                   </div>
                 </div>
@@ -2720,7 +2900,7 @@ export default function App() {
                     disabled={isAnalyzingDoc}
                     className="px-3 py-2 rounded-xl bg-white border border-amber-200 hover:bg-amber-100 text-amber-900 text-xs font-bold cursor-pointer"
                   >
-                    {isAnalyzingDoc ? 'AI 분석 중...' : '+ 샘플 양식 AI 학습'}
+                    {isAnalyzingDoc ? 'AI 분석 중...' : '+ 샘플 학습'}
                   </button>
                   <button
                     onClick={() => docInputRef.current?.click()}
@@ -2737,11 +2917,11 @@ export default function App() {
                   {uploadedSampleFiles.map((file) => (
                     <span
                       key={file.id}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-amber-200 text-xs font-semibold text-stone-700"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-xs font-semibold text-stone-700 max-w-full"
                     >
-                      <FileText className="w-3.5 h-3.5 text-amber-600" />
-                      <span>{file.name}</span>
-                      <span className="text-[10px] text-emerald-600 font-bold">학습완료</span>
+                      <FileText className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span className="truncate">{file.name}</span>
+                      <span className="text-[10px] text-emerald-600 font-bold shrink-0">완료</span>
                     </span>
                   ))}
                 </div>
@@ -2750,19 +2930,16 @@ export default function App() {
 
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h4 className="text-sm font-extrabold text-stone-900">
+                <h4 className="text-xs sm:text-sm font-extrabold text-stone-900">
                   AI가 요약한 우리 원 작성 규칙 ({learnedRules.length}건)
                 </h4>
-                <span className="text-xs text-stone-500">
-                  삭제하거나 새 규칙을 직접 추가할 수 있습니다.
-                </span>
               </div>
 
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                 {learnedRules.map((rule) => (
                   <div
                     key={rule.id}
-                    className="flex items-start justify-between gap-3 p-3.5 rounded-2xl bg-[#FDFBF7] border border-stone-200/90"
+                    className="flex items-start justify-between gap-3 p-3 rounded-2xl bg-[#FDFBF7] border border-stone-200/90"
                   >
                     <div className="space-y-1">
                       <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">
@@ -2802,14 +2979,14 @@ export default function App() {
                     value={newRuleText}
                     onChange={(e) => setNewRuleText(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleAddCustomRule()}
-                    placeholder="예: 다른 친구와 비교하는 표현은 절대 사용하지 않습니다."
-                    className="flex-1 px-3.5 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-amber-400"
+                    placeholder="예: 다른 친구와 비교하는 표현은 사용하지 않습니다."
+                    className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-amber-400"
                   />
                   <button
                     onClick={handleAddCustomRule}
                     className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold shrink-0 cursor-pointer"
                   >
-                    + 규칙 추가
+                    + 추가
                   </button>
                 </div>
               </div>
@@ -2821,7 +2998,7 @@ export default function App() {
                   setShowGuidelineModal(false);
                   showToast(`총 ${learnedRules.length}개의 학습 규칙이 클라우드 DB에 저장되었습니다!`);
                 }}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold cursor-pointer"
               >
                 확인 및 적용 완료
               </button>
@@ -2863,11 +3040,13 @@ export default function App() {
         </div>
       )}
 
-      {/* 하단 알림 토스트 */}
+      {/* 하단 알림 토스트 (모바일 하단 탭 바 위로 배치: bottom-20) */}
       {toast.message && (
-        <div className="fixed bottom-6 right-6 z-50 bg-stone-900 text-white px-4 py-3 rounded-2xl shadow-lg text-sm font-semibold flex items-center gap-3 border border-stone-700">
-          <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>{toast.message}</span>
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 md:left-auto md:right-6 md:translate-x-0 z-50 bg-stone-900 text-white px-4 py-3 rounded-2xl shadow-lg text-xs sm:text-sm font-semibold flex items-center gap-2.5 border border-stone-700 w-[92vw] sm:w-auto max-w-md justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="truncate sm:whitespace-normal">{toast.message}</span>
+          </div>
           {toast.canUndo && undoStack.length > 0 && (
             <button
               onClick={handleUndo}
